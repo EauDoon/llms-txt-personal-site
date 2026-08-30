@@ -15,7 +15,7 @@ By {{FULL_NAME}}, {{JOB_TITLE}} at {{EMPLOYER}}. Last updated: {{LAST_UPDATED}}.
 
 Explain the mechanism. Prefer concrete detail over adjectives.
 
-**View.** Mark opinion like this. An agent can then say "he argues that" rather
+**View.** Mark opinion like this. An agent can then say "they argue that" rather
 than presenting it as established fact.
 
 ## Another section
