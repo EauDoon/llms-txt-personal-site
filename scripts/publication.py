@@ -19,6 +19,7 @@ from article import one_line
 from build import ROOT, build_site_staged, is_link_like, json_block, load_config, paths_overlap, template_files
 from build_inventory import MAX_FILE_BYTES, MAX_TOTAL_BYTES
 from console_output import configure, dump_json
+import review_intake
 from editorial_diff import editorial_report
 from publication_bundle import check_location, create_bundle, restore_bundle
 from publication_evidence import FORMAT, change_counts, print_review, write_dossier, write_receipt
@@ -63,7 +64,7 @@ def session(repo):
     with contextlib.closing(sqlite3.connect(db, timeout=30)) as con:
         con.row_factory = sqlite3.Row
         con.execute('PRAGMA foreign_keys=ON')
-        con.executescript(SCHEMA)
+        con.executescript(SCHEMA + review_intake.SCHEMA)
         with con:
             con.execute('BEGIN IMMEDIATE')
             yield con, objects
@@ -203,6 +204,7 @@ def compare(before, after):
 
 
 def safe_output(repo, path):
+    repo = repo.resolve(strict=True)
     path = check_location(path)
     for name in (LOCAL, 'template', 'site', '.git', 'example', 'scripts', 'tests'):
         if paths_overlap(str(path), str(repo / name)):
@@ -269,6 +271,10 @@ def review_pair(con, objects, row, files, args, repo):
                              'latest': last['decision'] if last else None}}
     target = safe_output(repo, args.output)
     if args.command == 'dossier':
+        if args.replaces and not args.replyable:
+            raise ValueError('--replaces requires --replyable')
+        if args.replyable:
+            return review_intake.issue(con, current(con)['id'], target, receipt, report, args.path, args.replaces)
         return write_dossier(target, receipt, report, args.path)
     return write_receipt(target, receipt)
 
@@ -284,6 +290,21 @@ def operate(repo, con, objects, args):
                                'decisions': decision_history(con, r['id'])} for r in rows]}
     row = revision(con, args.revision)
     digest = row['digest']
+    if args.command == 'feedback':
+        return review_intake.feedback(con, row['id'], latest['id'])
+    if args.command == 'ingest':
+        def frozen(number):
+            if number is None:
+                return {}, None
+            sha = revision(con, number)['digest']
+            return checked_files(objects, sha), objects / sha
+        return review_intake.ingest(con, args, row, latest['id'], frozen)
+    if args.command == 'resolve':
+        evaluated = revision(con, args.on)
+        if args.digest != evaluated['digest']:
+            raise ValueError('evaluated revision digest does not match')
+        checked_files(objects, evaluated['digest'])
+        return review_intake.resolve(con, args, latest['id'])
     if args.command == 'recover':
         return recover_revision(objects, digest, args.bundle)
     files = checked_files(objects, digest)
@@ -302,6 +323,8 @@ def operate(repo, con, objects, args):
     if args.command == 'decide':
         if args.digest != digest:
             raise ValueError('review digest does not match candidate')
+        if args.decision == 'approve':
+            review_intake.require_dispositions(con)
         reviewer = one_line(args.reviewer, 'reviewer', 120)
         reason = one_line(args.reason, 'reason', 1000)
         con.execute('INSERT INTO decisions(revision, decision, reviewer, reason) VALUES (?, ?, ?, ?)',
@@ -310,6 +333,7 @@ def operate(repo, con, objects, args):
     decisions = decision_history(con, row['id'])
     if not decisions or decisions[-1]['decision'] != 'approve':
         raise ValueError('the current candidate requires operator approval')
+    review_intake.require_dispositions(con)
     target = safe_output(repo, args.output)
     with tempfile.TemporaryDirectory(dir=objects.parent, prefix='recheck-') as tmp:
         output, observed, warnings = build_selection(repo, json.loads(row['recipe']), Path(tmp), load_config())
@@ -388,7 +412,7 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
@@ -401,7 +425,20 @@ def main(argv=None):
             elif name in ('evidence', 'dossier'):
                 if name == 'dossier':
                     command.add_argument('--path', help='share excerpts for one exact public path')
+                    command.add_argument('--replyable', action='store_true', help='register a one-response review request')
+                    command.add_argument('--replaces', metavar='DOSSIER_SHA256', help='close a prior open request on this revision')
                 command.add_argument('output', type=Path)
+        elif name == 'ingest':
+            command.add_argument('response', type=Path)
+            command.add_argument('--request', required=True, help='expected locally issued dossier SHA-256')
+            command.add_argument('--expected-id', required=True, help='separately supplied response SHA-256')
+        elif name == 'resolve':
+            command.add_argument('finding', type=int)
+            command.add_argument('disposition', choices=('addressed', 'dismissed'))
+            command.add_argument('--on', required=True, type=int, help='current revision evaluated by the operator')
+            command.add_argument('--digest', required=True, help='evaluated revision manifest SHA-256')
+            command.add_argument('--operator', required=True)
+            command.add_argument('--reason', required=True)
         elif name == 'recover':
             command.add_argument('bundle', type=Path)
         elif name == 'decide':
@@ -418,6 +455,8 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
+        elif args.command == 'feedback':
+            print(json.dumps(result, indent=2, ensure_ascii=True))
         elif args.command == 'review' and not args.json:
             print_review(result)
         else:

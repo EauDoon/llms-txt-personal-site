@@ -76,7 +76,11 @@ def check_location(path):
     path = Path(path).absolute()
     if ".." in path.parts or any(os.path.lexists(part) and is_link_like(part) for part in (path, *path.parents)):
         raise ValueError("refusing traversal or link-like filesystem path")
-    return path
+    # Compare physical locations only after checking the caller's original spelling.
+    # Resolving the existing parent expands Windows 8.3 aliases for new outputs.
+    if not path.exists() and path.parent.is_dir():
+        return path.parent.resolve(strict=True) / path.name
+    return path.resolve(strict=False)
 
 
 def create_bundle(site, target, candidate_id):

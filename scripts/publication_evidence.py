@@ -20,6 +20,7 @@ FORMAT = 'site-publication-review/1'
 DIGEST = re.compile(r'[0-9a-f]{64}')
 MAX_RECEIPT = 16 * 1024
 DOSSIER = 'site-editorial-dossier/1'
+REPLYABLE = 'site-editorial-dossier/2'
 MAX_DOSSIER = 512 * 1024
 
 
@@ -34,7 +35,7 @@ def change_counts(before, after):
 
 def write_receipt(target, receipt):
     data = (json.dumps(receipt, sort_keys=True, ensure_ascii=True, indent=2) + '\n').encode('ascii')
-    maximum = MAX_DOSSIER if receipt.get('format') == DOSSIER else MAX_RECEIPT
+    maximum = MAX_DOSSIER if receipt.get('format') in (DOSSIER, REPLYABLE) else MAX_RECEIPT
     if len(data) > maximum:
         raise ValueError('review packet exceeds size limit; focus a single public path')
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -130,26 +131,47 @@ def print_review(report):
         print('\n%d more files; focus with --path' % report['editorial']['omitted_paths'])
 
 
-def write_dossier(target, receipt, report, focus):
+def write_dossier(target, receipt, report, focus, *, request_id=None, anchors=None):
     with io.StringIO() as rendered:
         with contextlib.redirect_stdout(rendered):
             print_review(report)
         text = rendered.getvalue()
-    return write_receipt(target, {'format': DOSSIER, 'receipt': receipt, 'focus': focus,
-                                  'review_text': text, 'entries_shown': len(report['editorial']['entries']),
-                                  'omitted_paths': report['editorial']['omitted_paths']})
+    document = {'format': DOSSIER, 'receipt': receipt, 'focus': focus, 'review_text': text,
+                'entries_shown': len(report['editorial']['entries']), 'omitted_paths': report['editorial']['omitted_paths']}
+    if request_id is not None:
+        document.update(format=REPLYABLE, request_id=request_id, anchors=anchors)
+    return write_receipt(target, document)
 
 
-def read_dossier(args):
-    d = load_pinned(args.receipt, args.expected_id, MAX_DOSSIER)
-    shape(d, 'format receipt focus review_text entries_shown omitted_paths')
-    if d['format'] != DOSSIER or not isinstance(d['review_text'], str):
-        raise ValueError('invalid review dossier')
+def validate_dossier(d):
+    fields = 'format receipt focus review_text entries_shown omitted_paths'
+    if isinstance(d, dict) and d.get('format') == REPLYABLE:
+        from review_reply import validate_anchors
+        shape(d, fields + ' request_id anchors')
+        if not isinstance(d['request_id'], str) or not re.fullmatch(r'[0-9a-f]{32}', d['request_id']):
+            raise ValueError('invalid dossier request ID')
+        validate_anchors(d['anchors'])
+    else:
+        shape(d, fields)
+        if d['format'] != DOSSIER:
+            raise ValueError('unsupported review dossier')
+    if not isinstance(d['review_text'], str):
+        raise ValueError('invalid review dossier text')
     if d['focus'] is not None and not isinstance(d['focus'], str):
         raise ValueError('invalid dossier focus')
     validate_receipt(d['receipt'])
     count(d['entries_shown'])
     count(d['omitted_paths'])
+    if d['format'] == REPLYABLE:
+        for anchor in d['anchors']:
+            if (d['focus'] is not None and anchor['path'] != d['focus']) or (
+                    anchor['side'] == 'before' and d['receipt']['baseline'] is None):
+                raise ValueError('anchor outside the chosen review scope')
+    return d
+
+
+def read_dossier(args):
+    d = validate_dossier(load_pinned(args.receipt, args.expected_id, MAX_DOSSIER))
     if args.json:
         return d
     receipt = d['receipt']
