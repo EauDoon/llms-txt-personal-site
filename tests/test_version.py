@@ -31,6 +31,7 @@ CLIS = (
     "publication.py",
     "publication_bundle.py",
     "publication_evidence.py",
+    "review_reply.py",
     "score_identity_eval.py",
     "regenerate_example.py",
     "version.py",

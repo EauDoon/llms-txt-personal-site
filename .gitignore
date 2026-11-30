@@ -24,3 +24,6 @@ __pycache__/
 
 # Local editorial history, working previews and review notes.
 .publication-local/
+
+# Optional local handoff folder for dossiers and returned reviewer comments.
+.review-exchange/
