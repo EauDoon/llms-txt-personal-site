@@ -204,6 +204,7 @@ def compare(before, after):
 
 
 def safe_output(repo, path):
+    repo = repo.resolve(strict=True)
     path = check_location(path)
     for name in (LOCAL, 'template', 'site', '.git', 'example', 'scripts', 'tests'):
         if paths_overlap(str(path), str(repo / name)):

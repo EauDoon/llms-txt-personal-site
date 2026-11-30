@@ -1,6 +1,7 @@
 """Test recipient tools independently of the operator's review database."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -158,6 +159,32 @@ class ReviewReplyTests(unittest.TestCase):
                              '--finding', self.anchors[0]['id'], 'concern', 'Private note.', fail=True)
             self.assertIn('away from repository', error)
             self.assertFalse(target.exists())
+
+    @unittest.skipUnless(os.name == 'nt', 'requires Windows native short names')
+    def test_windows_short_and_long_spelling_share_publication_boundary(self):
+        import ctypes
+        from ctypes import wintypes
+        from publication import safe_output
+        parent = self.root / 'Long name for editorial worktree'
+        public = parent / 'template'
+        public.mkdir(parents=True)
+        short_name = ctypes.windll.kernel32.GetShortPathNameW
+        short_name.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+        short_name.restype = wintypes.DWORD
+        full = str(public.resolve(strict=True))
+        needed = short_name(full, None, 0)
+        if not needed:
+            self.skipTest('NTFS short names are unavailable')
+        buf = ctypes.create_unicode_buffer(needed)
+        self.assertTrue(short_name(full, buf, needed))
+        if os.path.normcase(full) == os.path.normcase(buf.value):
+            self.skipTest('volume does not provide a distinct short path')
+        for workspace, destination in ((parent.resolve(), Path(buf.value)), (Path(buf.value).parent, Path(full))):
+            with self.assertRaisesRegex(ValueError, 'away from repository'):
+                safe_output(workspace, destination / 'reply.json')
+        separate = self.root / 'reviewer'
+        separate.mkdir()
+        self.assertEqual(safe_output(parent, separate / 'reply.json'), separate.resolve() / 'reply.json')
 
     def test_response_reader_rejects_corruption_over_limit_and_noncanonical_fields(self):
         reply = {'format': FORMAT, 'dossier_sha256': self.pin, 'manifest_sha256': 'a' * 64,
