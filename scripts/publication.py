@@ -19,6 +19,7 @@ from article import one_line
 from build import ROOT, build_site_staged, is_link_like, json_block, load_config, paths_overlap, template_files
 from build_inventory import MAX_FILE_BYTES, MAX_TOTAL_BYTES
 from console_output import configure, dump_json
+import correction_compare
 import review_intake
 from editorial_diff import editorial_report
 from publication_bundle import check_location, create_bundle, restore_bundle
@@ -299,12 +300,29 @@ def operate(repo, con, objects, args):
             sha = revision(con, number)['digest']
             return checked_files(objects, sha), objects / sha
         return review_intake.ingest(con, args, row, latest['id'], frozen)
-    if args.command == 'resolve':
+    if args.command in ('resolve', 'correction'):
         evaluated = revision(con, args.on)
         if args.digest != evaluated['digest']:
             raise ValueError('evaluated revision digest does not match')
-        checked_files(objects, evaluated['digest'])
-        return review_intake.resolve(con, args, latest['id'])
+        proof = None
+        if args.command == 'correction' or args.disposition == 'corrected':
+            if not args.quote or not args.lines:
+                raise ValueError('text comparison requires --quote and --lines')
+            def inspect(number):
+                manifest = revision(con, number)['digest']
+                return manifest, checked_files(objects, manifest), objects / manifest
+            proof = correction_compare.comparison(con, args, inspect)
+            if args.command == 'correction':
+                return proof
+            if proof['status'] != 'substituted':
+                raise ValueError('no verified substitution: ' + proof['status'] + ' (' + proof['reason'] + ')')
+            if args.proof != proof['proof_sha256']:
+                raise ValueError('supply the exact proof SHA-256 printed by correction')
+        else:
+            if args.lines or args.quote or args.proof:
+                raise ValueError('proof options require the corrected disposition')
+            checked_files(objects, evaluated['digest'])
+        return review_intake.resolve(con, args, latest['id'], proof)
     if args.command == 'recover':
         return recover_revision(objects, digest, args.bundle)
     files = checked_files(objects, digest)
@@ -329,11 +347,13 @@ def operate(repo, con, objects, args):
         reason = one_line(args.reason, 'reason', 1000)
         con.execute('INSERT INTO decisions(revision, decision, reviewer, reason) VALUES (?, ?, ?, ?)',
                     (row['id'], args.decision, reviewer, reason))
-        return {'revision': row['id'], 'digest': digest, 'decision': args.decision}
+        return {'revision': row['id'], 'digest': digest, 'decision': args.decision,
+                'finding_evidence': review_intake.evidence_summary(con, files)}
     decisions = decision_history(con, row['id'])
     if not decisions or decisions[-1]['decision'] != 'approve':
         raise ValueError('the current candidate requires operator approval')
     review_intake.require_dispositions(con)
+    evidence = review_intake.evidence_summary(con, files)
     target = safe_output(repo, args.output)
     with tempfile.TemporaryDirectory(dir=objects.parent, prefix='recheck-') as tmp:
         output, observed, warnings = build_selection(repo, json.loads(row['recipe']), Path(tmp), load_config())
@@ -342,7 +362,8 @@ def operate(repo, con, objects, args):
         if warnings != json.loads(row['warnings']):
             raise ValueError('gate warnings changed; stage and review a new revision')
         create_bundle(output, target, digest)
-    return {'revision': row['id'], 'digest': digest, 'bundle': str(target), 'files': len(files)}
+    return {'revision': row['id'], 'digest': digest, 'bundle': str(target), 'files': len(files),
+            'finding_evidence': evidence}
 
 
 def serve_preview(directory, files, port):
@@ -412,7 +433,7 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
@@ -432,13 +453,17 @@ def main(argv=None):
             command.add_argument('response', type=Path)
             command.add_argument('--request', required=True, help='expected locally issued dossier SHA-256')
             command.add_argument('--expected-id', required=True, help='separately supplied response SHA-256')
-        elif name == 'resolve':
+        elif name in ('resolve', 'correction'):
             command.add_argument('finding', type=int)
-            command.add_argument('disposition', choices=('addressed', 'dismissed'))
-            command.add_argument('--on', required=True, type=int, help='current revision evaluated by the operator')
+            command.add_argument('--on', required=True, type=int, help='evaluated revision')
             command.add_argument('--digest', required=True, help='evaluated revision manifest SHA-256')
-            command.add_argument('--operator', required=True)
-            command.add_argument('--reason', required=True)
+            command.add_argument('--lines', required=name == 'correction', help='inclusive anchor lines, e.g. 25:25')
+            command.add_argument('--quote', required=name == 'correction', help='challenged words within the chosen lines')
+            if name == 'resolve':
+                command.add_argument('disposition', choices=('addressed', 'dismissed', 'corrected'))
+                command.add_argument('--proof', help='exact digest from the correction comparison')
+                command.add_argument('--operator', required=True)
+                command.add_argument('--reason', required=True)
         elif name == 'recover':
             command.add_argument('bundle', type=Path)
         elif name == 'decide':
@@ -455,7 +480,7 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
-        elif args.command == 'feedback':
+        elif args.command in ('feedback', 'correction'):
             print(json.dumps(result, indent=2, ensure_ascii=True))
         elif args.command == 'review' and not args.json:
             print_review(result)

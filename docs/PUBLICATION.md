@@ -273,3 +273,55 @@ Use the existing recovery command for a damaged frozen site and retry intake
 with the original response. Back up the private workspace to retain request and
 disposition history. Findings and operator rationales stay out of the static ZIP,
 ordinary evidence receipts and later dossiers.
+
+## Verify the wording used to close a finding
+
+In 2.3, a disposition can include reproducible evidence of a textual substitution.
+Use `feedback` to find the original revision, finding ID, public path and anchor
+line range. Choose the inclusive line range containing the challenged words.
+Stage the revised candidate, then inspect the comparison before closing the finding.
+
+```sh
+python scripts/publication.py correction 2 1 --on 3 --digest MANIFEST_SHA256 --lines 26:26 --quote weekly
+python scripts/publication.py resolve 2 1 corrected --on 3 --digest MANIFEST_SHA256 --lines 26:26 --quote weekly --proof PROOF_SHA256 --operator editor --reason "Checked the revised interval against its source."
+python scripts/publication.py feedback 2
+```
+
+Substitute the revision numbers, finding ID, line range and digests from your own
+history. The comparison reports the observed words and their line coordinates.
+Only a `substituted` result has a proof digest. Resolution recomputes it from the
+verified frozen files before recording the operator, rationale and comparison.
+Any other comparison result leaves the finding open. Replaying a comparison on
+its original evaluated revision produces the same proof.
+
+The check considers the selected page. It compares Unicode-normalized,
+case-folded words, so punctuation, spacing and case alone cannot establish a
+substitution. The old quote must occur uniquely and disappear from that page.
+The replacement must align with the selected lines, include a changed word in
+the quote, and have unique neighboring context. Copying the old wording
+elsewhere on the page, deleting a passage, broad rewrites, missing files, or
+ambiguous matches cannot produce a substitution proof. For a before-side
+anchor, the selected baseline passage must also be uniquely present and intact
+in the candidate as originally reviewed. HTML uses the static text
+representation shown in the dossier. The existing excerpt limits still apply.
+For long or complex edits, narrow the selected lines or record the editorial
+judgment explicitly.
+
+The operator chooses the quote and assesses whether the edit resolves the
+reviewer's concern. The comparison establishes changes in wording. Factual
+accuracy, source reliability and reviewer identity require separate judgment.
+A legitimate fact check can leave wording intact. Use `addressed` with a reason
+or `dismissed` for a declined finding. Both report `operator_judgment` as their
+basis. Existing 2.2 dispositions retain their operator attribution and carry
+this same basis after upgrading.
+
+Approval and bundle creation report counts for the workspace's resolved findings.
+`substitutions_on_current_file_bytes` matches the evaluated file SHA-256 to the
+current file at the same path. An unrelated edit on another page leaves that
+evidence current. Any byte change or removal of the evaluated file moves that
+proof to `historical_substitutions_only`, even if its wording remains equivalent.
+A later reversion requires the new revision's own approval. If an operator
+approves it, the bundle summary reports historical evidence and zero current
+substitutions for that finding. The original proof remains reproducible against
+its pinned revisions. The private feedback history retains the quotes, reasons
+and proofs. The deployable ZIP, dossiers and portable receipts exclude them.
