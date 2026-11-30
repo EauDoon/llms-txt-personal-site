@@ -4,6 +4,14 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-30
+
+### Added
+
+- Issue an offline review dossier with reply anchors bound to frozen paths, excerpt lines and file hashes. Reviewers can return structured findings or an explicit empty response using the scripts alone.
+- Pin a returned response to one registered request, inspect it privately, and record a disposition against the revision the operator evaluated. Accepted blocking findings carry forward until disposition.
+- Replaced, superseded and late requests cannot introduce findings. An exact reply retry preserves its existing findings and dispositions. Existing V2.1 review packets and publication archives remain readable.
+
 ## [2.1.0] - 2026-11-30
 
 ### Added
@@ -138,6 +146,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.2.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#return-findings-to-the-operator
 [2.1.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#compare-the-words-and-share-review-evidence
 [2.0.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md
 [1.0.0]: https://github.com/EauDoon/llms-txt-personal-site/releases/tag/v1.0.0

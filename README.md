@@ -73,6 +73,7 @@ For an offline publication with retained previews and operator review, use the
 exact revision, record a decision and export a reproducible ZIP. A recipient can
 verify the ZIP against the reviewed digest and recover the static site offline.
 Use the [editorial comparison and evidence guide](docs/PUBLICATION.md#compare-the-words-and-share-review-evidence) to review wording changes and replay them on another computer.
+[Return anchored findings](docs/PUBLICATION.md#return-findings-to-the-operator) to the operator for disposition before approval.
 
 The publishing workflow now includes draft-first article creation, a read-only editorial report, and an exact candidate-build change review. Core pages have readable HTML companions; writing is browsable by declared dates and authored topics, with related-article links and shareable filtered search.
 
