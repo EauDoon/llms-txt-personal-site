@@ -1,5 +1,6 @@
 """Real operator/recipient round trips across the private and portable boundaries."""
 import concurrent.futures
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -314,7 +315,7 @@ class IntakeTests(unittest.TestCase):
         current = self.cli('stage')
         db = self.author / '.publication-local/history.sqlite3'
         # 2.3 could record approval here; reproduce its persisted row and absence of the 2.4 table.
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute('DROP TABLE release_clearances')
             con.execute('INSERT INTO decisions(revision, decision, reviewer, reason) VALUES (?,?,?,?)',
                         (current['revision'], 'approve', 'legacy editor', 'archived approval'))
@@ -327,7 +328,7 @@ class IntakeTests(unittest.TestCase):
         self.cli('bundle', current['revision'], 'fresh.zip')
         self.assertEqual(self.cli('history')['revisions'][-1]['decisions'][0]['reviewer'], 'legacy editor')
         # A damaged receipt holds both the gate and the export. Restore the private database backup to recover.
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("UPDATE release_clearances SET record=replace(record, 'exception', 'revalidate')")
         self.decision(current, fail='stored release clearance')
         self.cli('bundle', current['revision'], 'damaged.zip', fail='stored release clearance')
