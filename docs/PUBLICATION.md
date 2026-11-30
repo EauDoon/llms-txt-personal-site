@@ -95,3 +95,105 @@ your host serves. To retain editorial history, back up that complete directory
 while the workbench is closed. A public bundle contains only deployable site
 files. A lost history can be restarted by staging again and collecting a fresh
 approval. Reviews and draft sources cannot be reconstructed from a public ZIP.
+
+## Compare the words and share review evidence
+
+With 2.1, existing V2 revisions and approvals remain readable. Stage again after
+upgrading to build a candidate with the new generator marker. A review of an
+older frozen revision uses the bytes already stored for that revision.
+
+```sh
+python scripts/publication.py review 2 --against 1
+python scripts/publication.py review 2 --against 1 --path writing/field-notes.md
+python scripts/publication.py review 2 --against 1 --path about.html --json
+```
+
+The text view shows removed and added wording from Markdown and static HTML.
+The JSON view also records both file hashes, line coordinates and short
+word-level substitutions. Focusing an HTML path shows its static text even if
+the site has a Markdown twin. Browser scripts and external stylesheets never
+run during comparison. Static HTML comparisons omit script, style, comments,
+attributes and explicitly hidden content; inspect the frozen browser preview
+for layout and CSS behavior. Binary and generated machine-readable files retain
+their inventory comparison.
+
+The overview prioritizes wording, limits itself to 40 changed paths, and
+reports omitted paths or excerpts. Focus one exact path to inspect it separately.
+The comparator reads at most 256 KiB and 1,000 lines per page and 2 MiB across a
+report. For longer pages, use the frozen previews and their verified manifests.
+The existing `diff` command still gives the full inventory. Revision zero is the
+empty baseline.
+
+A warning change can produce a new revision while the manifest stays identical.
+The review reports both revision numbers, their warning counts, and whether
+the stored warning lists differ. Inspect `preview 1` and `preview 2` locally to
+read the warnings. Approval belongs to a particular revision.
+
+### Request an offline review before approval
+
+Export a **review-only dossier** for a pending revision. By default the dossier
+contains the bounded overview of visible changes. Use an exact path to send a
+focused excerpt. The dossier can include removed wording from the baseline.
+Choose the scope and recipient accordingly. Before sending, read the dossier
+yourself using the exported digest.
+
+```sh
+python scripts/publication.py dossier 2 field-review.json --against 1 --path writing/field-notes.md
+python scripts/publication_evidence.py read field-review.json --expected-id DOSSIER_SHA256
+```
+
+A reviewer needs only the scripts, dossier, and its digest received through a
+trusted channel. Reading it verifies the transmitted bytes and displays the
+wording, omissions, recorded decision, and manifest references. The recipient
+can return comments by their usual channel. The operator records a decision
+against the reviewed candidate's manifest digest with `decide`. A pending
+revision cannot produce a deployable ZIP. A dossier has excerpts for review and
+cannot be restored as a site. For independent recomputation of the edits from
+complete site bytes after approval, use the two-ZIP check below.
+
+### Give a recipient a verifiable comparison
+
+Save each approved bundle while its revision is current. Export a review
+receipt for a chosen pair of frozen revisions. The receipt retains their IDs,
+manifest digests, counts of public file changes and gate warnings, and the
+candidate's decision counts and last recorded decision. Reviewer labels,
+reasons, timestamps, draft names, local paths, excerpts and rule strings stay
+out of the receipt.
+
+```sh
+python scripts/publication.py evidence 2 review.json --against 1
+python scripts/publication_evidence.py verify review.json candidate.zip --baseline previous.zip --expected-id RECEIPT_SHA256
+python scripts/publication_evidence.py review review.json candidate.zip --baseline previous.zip --expected-id RECEIPT_SHA256 --path writing/field-notes.md
+```
+
+Convey the printed **receipt SHA-256** separately through a trusted channel.
+The recipient needs the scripts and the two bundles, with no source checkout,
+config or review database. For a first revision or an explicit empty baseline,
+omit `--baseline`. If both revisions use the same digest, the same ZIP works
+on both sides. Receipts are safe to regenerate from intact snapshots; choose
+a fresh filename. A lost or edited receipt requires another copy and a trusted
+digest. A missing baseline requires its exact archived ZIP before the comparison
+can be independently verified. A baseline may contain previously visible
+material that the candidate withdraws; share it only with its intended reviewers.
+
+The verifier checks the exact receipt, both ZIPs, and the change counts. Local
+operator decisions and warnings are statements carried by the receipt. Anyone
+holding the trusted receipt digest can detect edits to those statements. The
+digest does not authenticate a reviewer or establish the accuracy of a claim.
+
+### Repair a frozen revision
+
+If local preview or comparison reports missing or changed candidate bytes,
+recover the revision using an existing ZIP with the matching manifest.
+
+```sh
+python scripts/publication.py recover 1 previous.zip
+python scripts/publication.py preview 1
+```
+
+Recovery verifies the entire ZIP before replacing a damaged directory and
+prints the private quarantine path for the preserved original. A missing
+directory is recreated from the verified ZIP. An intact revision is left in
+place. Recovery preserves decisions and leaves the current selection alone.
+The command requires an existing revision record. Restore the private workspace
+backup to recover a lost database.
