@@ -77,10 +77,11 @@ def audit(site_dir):
         errors.append("content inventory differs from current output bytes")
     base = manifest.get("site", "")
     try:
-        site_origin = origin(urlsplit(base))
+        parts = urlsplit(base)
+        site_origin = origin(parts)
     except (ValueError, TypeError):
         return errors + ["invalid manifest site URL"]
-    if site_origin[0] != "https":
+    if site_origin[0] != "https" or parts.path not in ("", "/") or parts.query or parts.fragment:
         return errors + ["invalid manifest site URL"]
     documents = {}
     for path in sorted(root.rglob("*.html")):
