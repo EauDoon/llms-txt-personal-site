@@ -153,6 +153,80 @@ class IntakeTests(unittest.TestCase):
         self.decision(self.rev)
         self.assertEqual(self.cli('feedback', 2)['requests'][1]['state'], 'decision changed')
 
+    def test_correction_evidence_and_separate_judgment_across_reversions(self):
+        dossier = self.request()
+        response = self.compose(dossier)
+        fid = self.ingest(dossier, response)['findings'][0]
+        anchor = self.cli('feedback', 2)['requests'][0]['findings'][0]['anchor']
+        line = str(anchor['end'])
+        chosen = ('--lines', line + ':' + line, '--quote', 'weekly')
+        def compare(rev):
+            return self.cli('correction', 2, fid, '--on', rev['revision'], '--digest', rev['digest'], *chosen)
+        def close(rev, proof, fail=None):
+            return self.cli('resolve', 2, fid, 'corrected', '--on', rev['revision'], '--digest', rev['digest'],
+                            *chosen, '--proof', proof, '--operator', 'private proof operator', '--reason', self.reason,
+                            fail=fail)
+        self.assertEqual(compare(self.rev)['status'], 'retained')
+        close(self.rev, '0' * 64, fail='no verified substitution')
+        source = self.source.read_text(encoding='utf-8')
+        # Use a valid Markdown location for unrelated wording to preserve the site's heading.
+        self.source.write_text(source + '\nA separate change.\n',
+                               encoding='utf-8')
+        unrelated = self.cli('stage')
+        self.assertEqual(compare(unrelated)['status'], 'retained')
+        self.source.write_text(source.replace('weekly synthetic', 'monthly synthetic') + '\nArchive: weekly.\n',
+                               encoding='utf-8')
+        relocated = self.cli('stage')
+        self.assertEqual(compare(relocated)['status'], 'retained')
+        self.source.write_text(source.replace('weekly synthetic', 'monthly synthetic'), encoding='utf-8')
+        changed = self.cli('stage')
+        evidence = compare(changed)
+        self.assertEqual(evidence['status'], 'substituted')
+        self.assertIn('monthly', ' '.join(evidence['after']['lines']))
+        self.assertEqual(compare(changed), evidence)
+        close(changed, '0' * 64, fail='exact proof')
+        self.decision(changed, fail='blocking finding')
+        closed = close(changed, evidence['proof_sha256'])
+        self.assertEqual(closed['basis'], 'verified_text_substitution')
+        self.assertEqual(close(changed, evidence['proof_sha256'])['status'], 'already resolved')
+        history = self.cli('feedback', 2)['requests'][0]['findings'][0]['disposition']
+        self.assertEqual(history['evidence'], evidence)
+        self.cli('bundle', changed['revision'], 'early.zip', fail='requires operator approval')
+        self.assertEqual(self.decision(changed)['finding_evidence']['substitutions_on_current_file_bytes'], 1)
+        self.assertEqual(self.cli('bundle', changed['revision'], 'corrected.zip')['finding_evidence']['historical_substitutions_only'], 0)
+        # Unrelated page changes preserve the same file proof, a reverted file cannot inherit it.
+        faq = self.author / 'template/faq.md'
+        faq.write_text(faq.read_text(encoding='utf-8') + '\nA different topic.\n', encoding='utf-8')
+        another = self.cli('stage')
+        self.assertEqual(self.decision(another)['finding_evidence']['substitutions_on_current_file_bytes'], 1)
+        self.source.write_text(source, encoding='utf-8')
+        reverted = self.cli('stage')
+        self.assertEqual(compare(reverted)['status'], 'retained')
+        self.cli('bundle', reverted['revision'], 'too-early.zip', fail='requires operator approval')
+        summary = self.decision(reverted)['finding_evidence']
+        self.assertEqual(summary, {'substitutions_on_current_file_bytes': 0, 'historical_substitutions_only': 1,
+                                   'operator_judgments': 0})
+        self.assertEqual(self.cli('bundle', reverted['revision'], 'reverted.zip')['finding_evidence'], summary)
+        self.assertEqual(compare(changed), history['evidence'])
+        self.assertEqual(self.cli('feedback', 2)['requests'][0]['findings'][0]['disposition'], history)
+        with zipfile.ZipFile(self.author / 'corrected.zip') as archive:
+            for name in archive.namelist():
+                data = archive.read(name)
+                self.assertNotIn(self.reason.encode(), data)
+                self.assertNotIn(evidence['proof_sha256'].encode(), data)
+
+    def test_judgment_has_an_explicit_basis_without_claiming_a_substitution(self):
+        dossier = self.request()
+        fid = self.ingest(dossier, self.compose(dossier))['findings'][0]
+        result = self.cli('resolve', 2, fid, 'addressed', '--on', 2, '--digest', self.rev['digest'],
+                          '--operator', 'fact checker', '--reason', 'Confirmed against source. No copy edit needed.')
+        self.assertEqual(result['basis'], 'operator_judgment')
+        decision = self.decision(self.rev)['finding_evidence']
+        self.assertEqual(decision['operator_judgments'], 1)
+        self.assertEqual(decision['substitutions_on_current_file_bytes'], 0)
+        self.assertEqual(self.cli('bundle', 2, 'confirmed.zip')['finding_evidence'], decision)
+        self.assertEqual(self.cli('feedback', 2)['requests'][0]['findings'][0]['disposition']['basis'], 'operator_judgment')
+
 
 if __name__ == '__main__':
     unittest.main()

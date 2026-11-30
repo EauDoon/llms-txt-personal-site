@@ -3,6 +3,7 @@ import json
 import uuid
 
 from article import one_line
+from correction_compare import sha
 from editorial_diff import editorial_report
 from publication_evidence import DIGEST, write_dossier
 from review_reply import load_response, make_anchors, validate_anchors
@@ -28,6 +29,10 @@ CREATE TABLE IF NOT EXISTS review_dispositions (
     finding INTEGER PRIMARY KEY REFERENCES review_findings(id), disposition TEXT NOT NULL,
     operator TEXT NOT NULL, reason TEXT NOT NULL, evaluated_revision INTEGER NOT NULL REFERENCES revisions(id),
     resolved TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS review_corrections (
+    finding INTEGER PRIMARY KEY REFERENCES review_dispositions(finding),
+    proof TEXT NOT NULL
 );
 """
 
@@ -124,7 +129,37 @@ def require_dispositions(con):
                          (len(open_items), first['id'], first['revision']))
 
 
-def resolve(con, args, current):
+def proof_for(con, finding):
+    row = con.execute('SELECT proof FROM review_corrections WHERE finding=?', (finding,)).fetchone()
+    if row is None:
+        return None
+    proof = json.loads(row['proof'])
+    if not isinstance(proof, dict):
+        raise ValueError('invalid stored correction evidence')
+    digest = proof.pop('proof_sha256', None)
+    if digest != sha(proof) or proof.get('finding') != finding or proof.get('status') != 'substituted':
+        raise ValueError('stored correction evidence does not match its digest')
+    return dict(proof, proof_sha256=digest)
+
+
+def evidence_summary(con, files):
+    totals = {'operator_judgments': 0, 'substitutions_on_current_file_bytes': 0, 'historical_substitutions_only': 0}
+    for row in con.execute('SELECT finding, disposition FROM review_dispositions ORDER BY finding'):
+        if row['disposition'] != 'corrected':
+            totals['operator_judgments'] += 1
+            continue
+        proof = proof_for(con, row['finding'])
+        if proof is None:
+            raise ValueError('missing stored correction evidence')
+        current = files.get(proof['path'])
+        if current and current['sha256'] == proof['evaluated_file_sha256']:
+            totals['substitutions_on_current_file_bytes'] += 1
+        else:
+            totals['historical_substitutions_only'] += 1
+    return totals
+
+
+def resolve(con, args, current, proof=None):
     row = con.execute(
         'SELECT q.revision FROM review_findings f JOIN review_responses r ON r.digest=f.response '
         'JOIN review_requests q ON q.digest=r.request WHERE f.id=?', (args.finding,)).fetchone()
@@ -134,15 +169,22 @@ def resolve(con, args, current):
                         'WHERE finding=?', (args.finding,)).fetchone()
     operator = one_line(args.operator, 'operator', 120)
     reason = one_line(args.reason, 'reason', 1000)
+    basis = 'verified_text_substitution' if proof else 'operator_judgment'
     if prior:
+        stored = proof_for(con, args.finding)
+        if proof and (not stored or stored['proof_sha256'] != proof['proof_sha256']):
+            raise ValueError('finding already has a different recorded disposition or proof')
         if tuple(prior) == (args.disposition, operator, reason, args.on):
-            return {'status': 'already resolved', 'finding': args.finding, 'evaluated_revision': prior['evaluated_revision']}
+            return {'status': 'already resolved', 'finding': args.finding, 'evaluated_revision': prior['evaluated_revision'], 'basis': basis}
         raise ValueError('finding already has a recorded disposition')
     if args.on != current:
         raise ValueError('disposition requires the current evaluated revision')
     con.execute('INSERT INTO review_dispositions(finding, disposition, operator, reason, evaluated_revision) '
                 'VALUES (?, ?, ?, ?, ?)', (args.finding, args.disposition, operator, reason, current))
-    return {'status': 'resolved', 'finding': args.finding, 'disposition': args.disposition, 'evaluated_revision': current}
+    if proof:
+        con.execute('INSERT INTO review_corrections(finding, proof) VALUES (?, ?)', (args.finding, json.dumps(proof)))
+    return {'status': 'resolved', 'finding': args.finding, 'disposition': args.disposition,
+            'evaluated_revision': current, 'basis': basis}
 
 
 def feedback(con, number, current):
@@ -155,6 +197,14 @@ def feedback(con, number, current):
             for finding in con.execute('SELECT * FROM review_findings WHERE response=? ORDER BY id', (response['digest'],)):
                 disposition = con.execute('SELECT disposition, operator, reason, evaluated_revision, resolved '
                                           'FROM review_dispositions WHERE finding=?', (finding['id'],)).fetchone()
+                if disposition:
+                    disposition = dict(disposition)
+                    disposition['basis'] = ('verified_text_substitution' if disposition['disposition'] == 'corrected'
+                                            else 'operator_judgment')
+                    if disposition['disposition'] == 'corrected':
+                        disposition['evidence'] = proof_for(con, finding['id'])
+                        if disposition['evidence'] is None:
+                            raise ValueError('missing stored correction evidence')
                 findings.append({'id': finding['id'], 'severity': finding['severity'], 'message': finding['message'],
                                  'anchor': anchors[finding['anchor']], 'disposition': dict(disposition) if disposition else None})
         requests.append({'request_sha256': row['digest'], 'created': row['created'], 'state': request_state(con, row, current),

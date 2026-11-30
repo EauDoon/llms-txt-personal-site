@@ -27,7 +27,7 @@ _VOID = set("area base br col embed hr img input link meta param source track wb
 _HIDDEN = set("head script style template noscript iframe object canvas".split())
 
 
-class _Limit(Exception):
+class ExcerptLimit(ValueError):
     """The inventory row remains available when a text excerpt exceeds a bound."""
 
 
@@ -56,7 +56,7 @@ class _Text(HTMLParser):
             self.boundary()
         if tag not in _VOID:
             if len(self.stack) >= 96:
-                raise _Limit('HTML nesting exceeds the excerpt limit')
+                raise ExcerptLimit('HTML nesting exceeds the excerpt limit')
             self.stack.append((tag, hidden))
 
     def handle_startendtag(self, tag, attrs):
@@ -77,9 +77,11 @@ class _Text(HTMLParser):
             self.parts.append(data)
 
 
-def _lines(root, record, html):
+def frozen_lines(root, record, html):
     if record is None:
         return []
+    if record['bytes'] > MAX_PAGE_BYTES:
+        raise ExcerptLimit('Page exceeds the excerpt byte limit')
     target = check_location(Path(root) / record['path'])
     flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
     with os.fdopen(os.open(target, flags), 'rb') as stream:
@@ -92,9 +94,9 @@ def _lines(root, record, html):
     try:
         text = data.decode('utf-8-sig')
     except UnicodeDecodeError:
-        raise _Limit('Non-UTF-8 bytes have inventory evidence only') from None
+        raise ExcerptLimit('Non-UTF-8 bytes have inventory evidence only') from None
     if '\x00' in text:
-        raise _Limit('Binary content has inventory evidence only')
+        raise ExcerptLimit('Binary content has inventory evidence only')
     if html:
         parser = _Text()
         parser.feed(text)
@@ -104,7 +106,7 @@ def _lines(root, record, html):
     else:
         lines = text.splitlines()
     if len(lines) > MAX_LINES or any(len(line) > MAX_LINE_CHARS for line in lines):
-        raise _Limit('Page exceeds the excerpt line count or line length limit')
+        raise ExcerptLimit('Page exceeds the excerpt line count or line length limit')
     return lines
 
 
@@ -217,14 +219,14 @@ def editorial_report(base_dir, base_files, after_dir, after_files, path=None):
             else:
                 read += sum(sizes)
                 try:
-                    old = _lines(base_dir, before, kind == 'html-text')
-                    new = _lines(after_dir, after, kind == 'html-text')
+                    old = frozen_lines(base_dir, before, kind == 'html-text')
+                    new = frozen_lines(after_dir, after, kind == 'html-text')
                     entry['hunks'], clipped = _hunks(old, new)
                     if clipped:
                         entry['omission'] = 'Excerpt limit reached; inspect the frozen preview for all wording'
                     elif not entry['hunks']:
                         entry['omission'] = 'No changed text lines in this representation'
-                except _Limit as exc:
+                except ExcerptLimit as exc:
                     entry['omission'] = str(exc)
         cost = _encoded_size(entry)
         # Reserve space for the schema, counters, list punctuation and focused path.
