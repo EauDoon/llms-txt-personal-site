@@ -21,3 +21,6 @@ deploy.local.*
 __pycache__/
 *.pyc
 .DS_Store
+
+# Local editorial history, working previews and review notes.
+.publication-local/
