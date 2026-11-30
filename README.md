@@ -294,3 +294,16 @@ A release is an annotated `vX.Y.Z` tag on `main`. Before tagging, set the versio
 ## License
 
 Scripts and build tooling use the [MIT License](LICENSE). The README, doctrine, template prose, and example content use [CC0](LICENSE-CONTENT). Preserve the applicable license notices when reusing the tooling.
+
+### Trace the links readers can actually follow
+
+After a build, run `python scripts/navigation.py site --from index.html --to faq.html`.
+The offline JSON report shows shortest click paths and depth, outgoing links,
+backlinks, unreachable pages, pages without incoming links, dead ends, duplicate
+or missing titles, broken targets/fragments and which pages link to each external
+origin. It follows HTML anchors and image-map areas, not metadata, JavaScript,
+or external URLs. An unreachable page is a finding, not always a defect (for
+example a custom 404). Use `--format dot` for Graphviz, or
+`--fail-on broken` (repeatable) for CI. Exit 0 means the requested gates passed,
+2 means a requested gate found an issue, and 1 means the site could not be read.
+No website is crawled or changed.
