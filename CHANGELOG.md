@@ -4,6 +4,15 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+### Added
+
+- Stage a persistent editorial selection across articles with checked promotions, withdrawals and resets. Each successful stage freezes a complete preview with its generator manifest.
+- Compare any two revisions and record the reviewer's reason for approval or requested changes against a manifest digest. Public input drift and superseded approvals block packaging.
+- Export deterministic static-site ZIPs. Verify site membership and hashes against an independent review digest, or recover a verified copy into a new directory.
+- See `docs/PUBLICATION.md` for the v1 migration and the offline review and recovery commands.
+
 - The shipped `.htaccess` answers `Accept: text/markdown` with the page's Markdown twin at the same URL, `profile.md` for the homepage, and sends `Vary: Accept` on HTML and Markdown responses. Coding agents such as Claude Code and Cursor ask for Markdown this way; browsers and search crawlers still get HTML. Cloudflare Pages `_headers` and `vercel.json` cannot vary by request header, so those hosts are unchanged. Tested against Apache 2.4 with mod_rewrite and mod_headers.
 - The homepage states every fact from its JSON-LD in visible text: a Key facts list (role, location, employer description, `KNOWS_ABOUT`, `ALUMNI_OF`) and a Common questions section that renders the same three questions and answers as the `FAQPage` markup, from one shared list. AI fetchers outside Google have been observed to drop JSON-LD and read only the visible page, and Google requires FAQ markup to match visible content, so these facts used to reach structured-data readers only.
 - The README now leads with HTML first, Markdown twins second and `llms.txt` as an extra index, with dated sources for what agents and AI search read.
@@ -120,5 +129,6 @@ The first versioned release. It declares the config keys, script commands, outpu
 - The Agent Card's `Access-Control-Allow-Origin` header is set only by the catch-all rule. Cloudflare Pages had joined the duplicate into `*, *`, which browsers reject. `quality_check.py --live` now fails a published card whose header is not exactly `*`, and warns when the homepage lacks `nosniff` or a Content-Security-Policy.
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
-[Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.0.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md
 [1.0.0]: https://github.com/EauDoon/llms-txt-personal-site/releases/tag/v1.0.0
