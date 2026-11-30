@@ -197,3 +197,79 @@ directory is recreated from the verified ZIP. An intact revision is left in
 place. Recovery preserves decisions and leaves the current selection alone.
 The command requires an existing revision record. Restore the private workspace
 backup to recover a lost database.
+
+## Return findings to the operator
+
+Starting in 2.2, an operator can register an offline request for the current
+revision before approval. Each request accepts one response. Issue a distinct
+request for each reviewer. The ordinary 2.1 dossier command still makes its
+original read-only packet. Existing receipts, approvals and bundles work with
+the new scripts. The private database acquires the review tables automatically.
+
+### Issue a request
+
+Keep both packets outside the publishable template. The examples use the
+Git-ignored `.review-exchange/` directory. Create it on each computer first.
+
+```sh
+python scripts/publication.py dossier 2 .review-exchange/request.json --replyable --against 1 --path about.md
+python scripts/publication.py feedback 2
+```
+
+Give the reviewer the request and the 2.2 scripts, and communicate the printed
+dossier SHA-256 through a trusted channel. The packet has a unique request ID.
+Its anchors cover the hunk sides actually shown in that dossier. Each identifies
+a public path, a side, a line range, the complete file SHA-256 and a checksum of
+the displayed excerpt. Markdown ranges count decoded text lines. HTML ranges
+count lines of static visible text in the comparison, not raw HTML source or
+browser layout. A clipped hunk has anchors only for the displayed lines.
+Inventory-only or omitted material has none. A dossier can include withdrawn
+wording from the baseline. Choose the path and recipient before handing it over.
+
+### Send back findings offline
+
+```sh
+python scripts/publication_evidence.py read .review-exchange/request.json --expected-id DOSSIER_SHA256
+python scripts/review_reply.py anchors .review-exchange/request.json --expected-id DOSSIER_SHA256
+python scripts/review_reply.py compose .review-exchange/request.json .review-exchange/response.json --expected-id DOSSIER_SHA256 --finding ANCHOR_ID blocking "Please verify this frequency."
+```
+
+Choose `note`, `concern` or `blocking` and use one `--finding` per item, up to
+16. Keep each message to a single line of at most 500 characters. Use
+`--no-findings` to explicitly complete a review without comments. The response
+has a 16 KiB encoded limit. It contains IDs and the reviewer-entered messages;
+reviewers should put only material intended for the operator in those messages.
+Return the response and communicate its printed SHA-256 independently. The
+hashes identify exchanged bytes. They do not authenticate a reviewer.
+
+### Intake and disposition
+
+```sh
+python scripts/publication.py ingest 2 .review-exchange/response.json --request DOSSIER_SHA256 --expected-id RESPONSE_SHA256
+python scripts/publication.py feedback 2
+python scripts/publication.py resolve 2 1 addressed --on 3 --digest REVISION_3_MANIFEST_SHA256 --operator editor --reason "Compared the revised wording with the source."
+python scripts/publication.py decide 3 approve --digest REVISION_3_MANIFEST_SHA256 --reviewer editor --reason "Reviewed the corrected candidate."
+```
+
+The second argument to `resolve` is the finding ID returned by intake. Use the
+original revision as its first argument. `--on` and `--digest` identify the
+current candidate checked by the operator; they can identify the original
+revision if an edit is unnecessary. The disposition can be `addressed` or
+`dismissed`. Both require a private operator label and rationale. Accepting a
+response checks its request, revision, digest and anchors against the frozen
+candidate and baseline before saving any finding. A blocking finding prevents
+approval and packaging across later stages until the operator records its
+disposition. Notes and concerns remain visible for triage. Importing an empty
+reply or disposing a finding never grants publication approval.
+
+A response retry with identical bytes returns the original intake status without
+creating another finding or reopening a disposition. A different second response
+is rejected. Replacing a still-open request on the same revision uses
+`dossier ... --replyable --replaces OLD_DOSSIER_SHA256`. A new revision or a new
+operator decision expires unanswered requests on the old review. If a dossier
+export was interrupted, use `feedback REVISION` to confirm registration before
+handoff. A packet missing from the registry can be replaced by a fresh export.
+Use the existing recovery command for a damaged frozen site and retry intake
+with the original response. Back up the private workspace to retain request and
+disposition history. Findings and operator rationales stay out of the static ZIP,
+ordinary evidence receipts and later dossiers.
