@@ -28,6 +28,8 @@ CLIS = (
     "review_build.py",
     "fork.py",
     "article.py",
+    "publication.py",
+    "publication_bundle.py",
     "score_identity_eval.py",
     "regenerate_example.py",
     "version.py",

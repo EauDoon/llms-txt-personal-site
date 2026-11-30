@@ -46,6 +46,29 @@ def gate_report(stdout):
     return document
 
 
+def validate_candidate(candidate, cfg, root):
+    """Run the same offline structural and quality checks for every candidate."""
+    errors = audit(candidate)
+    if errors:
+        raise ValueError('candidate artifact audit failed: ' + '; '.join(errors))
+    config = root / 'public-config.json'
+    config.write_text(json.dumps({key: value for key, value in cfg.items() if key not in {'JSON_LD', 'EMAIL_URI'}}), encoding='utf-8')
+    # The gate writes UTF-8 when told to. Decoding its output in the
+    # locale code page mangled non-ASCII text, or stopped on it.
+    result = subprocess.run([sys.executable, str(Path(ROOT) / 'scripts' / 'quality_check.py'),
+                             '--site', str(candidate), '--config', str(config), '--json'], capture_output=True,
+                            encoding='utf-8', errors='replace', timeout=120,
+                            env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+    gate = gate_report(result.stdout)
+    if result.returncode or not gate or not gate['passed'] or gate['failures']:
+        if gate and gate['failures']:
+            raise ValueError('candidate quality gate failed:\n' + '\n'.join('- ' + item for item in gate['failures']))
+        if not result.returncode:
+            raise ValueError('candidate quality gate did not return a valid passing JSON report')
+        raise ValueError('candidate quality gate failed:\n' + (result.stdout + result.stderr)[-6000:])
+    return gate
+
+
 def review_candidate(template, current, cfg):
     current = Path(current).absolute()
     if paths_overlap(os.path.realpath(template), os.path.realpath(current)):
@@ -62,24 +85,7 @@ def review_candidate(template, current, cfg):
         candidate = root / 'site'
         with contextlib.redirect_stdout(io.StringIO()):
             build_site_staged(str(template), str(candidate), dict(cfg, **json_block(cfg)))
-        errors = audit(candidate)
-        if errors:
-            raise ValueError('candidate artifact audit failed: ' + '; '.join(errors))
-        config = root / 'public-config.json'
-        config.write_text(json.dumps({key: value for key, value in cfg.items() if key not in {'JSON_LD', 'EMAIL_URI'}}), encoding='utf-8')
-        # The gate writes UTF-8 when told to. Decoding its output in the
-        # locale code page mangled non-ASCII text, or stopped on it.
-        result = subprocess.run([sys.executable, str(Path(ROOT) / 'scripts' / 'quality_check.py'),
-                                 '--site', str(candidate), '--config', str(config), '--json'], capture_output=True,
-                                encoding='utf-8', errors='replace', timeout=120,
-                                env=dict(os.environ, PYTHONIOENCODING='utf-8'))
-        gate = gate_report(result.stdout)
-        if result.returncode or not gate or not gate['passed'] or gate['failures']:
-            if gate and gate['failures']:
-                raise ValueError('candidate quality gate failed:\n' + '\n'.join('- ' + item for item in gate['failures']))
-            if not result.returncode:
-                raise ValueError('candidate quality gate did not return a valid passing JSON report')
-            raise ValueError('candidate quality gate failed:\n' + (result.stdout + result.stderr)[-6000:])
+        gate = validate_candidate(candidate, cfg, root)
         after = snapshot(candidate)
         if before != snapshot(current):
             raise ValueError('current output changed during review; retry against a stable directory')

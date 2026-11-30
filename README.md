@@ -68,6 +68,11 @@ The example is generic starter content, not a verified biography or a site ready
 
 See [writing and build review](docs/WRITING.md) for article dates, supported Markdown, search limits, offline link audits, and reproducible builds.
 
+For an offline publication with retained previews and operator review, use the
+[publication workbench](docs/PUBLICATION.md). Stage articles together, inspect the
+exact revision, record a decision and export a reproducible ZIP. A recipient can
+verify the ZIP against the reviewed digest and recover the static site offline.
+
 The publishing workflow now includes draft-first article creation, a read-only editorial report, and an exact candidate-build change review. Core pages have readable HTML companions; writing is browsable by declared dates and authored topics, with related-article links and shareable filtered search.
 
 ```bash
