@@ -30,6 +30,7 @@ CLIS = (
     "article.py",
     "publication.py",
     "publication_bundle.py",
+    "publication_evidence.py",
     "score_identity_eval.py",
     "regenerate_example.py",
     "version.py",
@@ -156,9 +157,9 @@ class VersionTests(unittest.TestCase):
                                      capture_output=True, text=True, check=False, timeout=60)
             self.assertEqual(missing.returncode, 1)
             self.assertIn("no [9.9.9] section", missing.stderr)
-            tagged = subprocess.run([sys.executable, script, "--changelog", str(path), "--check-tag", "v" + __version__],
+            tagged = subprocess.run([sys.executable, script, "--changelog", str(path), "--check-tag", "v9.9.9"],
                                     capture_output=True, text=True, check=False, timeout=60)
-            self.assertEqual(tagged.returncode, 1, "the temporary changelog has no section for the current version")
+            self.assertEqual(tagged.returncode, 1, "the tag does not match the current version")
 
     def test_check_tag_on_this_tree(self) -> None:
         result = subprocess.run([sys.executable, str(ROOT / "scripts" / "version.py"), "--check-tag", "v" + __version__],

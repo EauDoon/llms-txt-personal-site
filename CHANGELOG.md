@@ -4,6 +4,14 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+### Added
+
+- Review changes to the wording of a frozen site's pages and see when gate warnings changed between revisions.
+- Export a redacted review receipt and verify it on another computer against the exact baseline and candidate bundles. Read their page changes without sharing the editorial database.
+- Recover a missing or damaged frozen site from an existing verified bundle. A damaged copy is kept privately for inspection.
+
 ## [2.0.0] - 2026-11-30
 
 ### Added
@@ -130,5 +138,6 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.1.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#compare-the-words-and-share-review-evidence
 [2.0.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md
 [1.0.0]: https://github.com/EauDoon/llms-txt-personal-site/releases/tag/v1.0.0

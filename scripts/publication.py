@@ -19,7 +19,9 @@ from article import one_line
 from build import ROOT, build_site_staged, is_link_like, json_block, load_config, paths_overlap, template_files
 from build_inventory import MAX_FILE_BYTES, MAX_TOTAL_BYTES
 from console_output import configure, dump_json
-from publication_bundle import check_location, create_bundle
+from editorial_diff import editorial_report
+from publication_bundle import check_location, create_bundle, restore_bundle
+from publication_evidence import FORMAT, change_counts, print_review, write_dossier, write_receipt
 from publishing import article_metadata, review_articles
 from review_build import snapshot, validate_candidate
 from version import __version__
@@ -208,6 +210,69 @@ def safe_output(repo, path):
     return path
 
 
+def recover_revision(objects, digest, bundle):
+    """Repair the local frozen copy using an independently checked publication ZIP."""
+    if not DIGEST.fullmatch(digest):
+        raise ValueError('invalid stored digest')
+    target = objects / digest
+    if os.path.lexists(target):
+        real_directory(target)
+    with tempfile.TemporaryDirectory(prefix='recover-', dir=objects.parent) as tmp:
+        staged = Path(tmp) / 'verified'
+        restore_bundle(bundle, staged, digest)
+        saved = None
+        if target.exists():
+            try:
+                checked_files(objects, digest)
+                return {'digest': digest, 'status': 'already intact'}
+            except (OSError, ValueError, KeyError, TypeError):
+                # Preserve all original bytes for inspection, including unexpected files.
+                saved = Path(tempfile.mkdtemp(prefix='quarantine-', dir=objects.parent)) / 'original'
+                target.rename(saved)
+        try:
+            staged.rename(target)
+        except OSError:
+            if saved is not None and not os.path.lexists(target):
+                saved.rename(target)
+            raise
+    return {'digest': digest, 'status': 'restored', 'quarantine': str(saved) if saved else None}
+
+
+def review_pair(con, objects, row, files, args, repo):
+    number = args.against if args.against is not None else row['id'] - 1
+    baseline = revision(con, number) if number else None
+    before = checked_files(objects, baseline['digest']) if baseline else {}
+    if args.command == 'diff':
+        return {'base': number, 'revision': row['id'], **compare(before, files)}
+    old_warnings = json.loads(baseline['warnings']) if baseline else []
+    new_warnings = json.loads(row['warnings'])
+    gate = {'before': len(old_warnings), 'after': len(new_warnings), 'changed': old_warnings != new_warnings}
+    changes = change_counts(before, files)
+    if args.command in ('review', 'dossier'):
+        base_dir = objects / baseline['digest'] if baseline else None
+        report = {'base': number, 'revision': row['id'], 'gate': gate, 'changes': changes,
+                'editorial': editorial_report(base_dir, before, objects / row['digest'], files, args.path)}
+        if args.command == 'review':
+            return report
+
+    def side(record, warning_count):
+        return {'revision': record['id'], 'manifest_sha256': record['digest'], 'warning_count': warning_count}
+    counts = dict(con.execute('SELECT decision, count(*) FROM decisions WHERE revision=? GROUP BY decision',
+                              (row['id'],)))
+    last = con.execute('SELECT decision FROM decisions WHERE revision=? ORDER BY id DESC LIMIT 1',
+                       (row['id'],)).fetchone()
+    receipt = {'format': FORMAT, 'candidate': side(row, gate['after']),
+               'baseline': side(baseline, gate['before']) if baseline else None,
+               'changes': changes, 'gate_warnings_changed': gate['changed'],
+               'decisions': {'approvals': counts.get('approve', 0),
+                             'requests_for_changes': counts.get('request-changes', 0),
+                             'latest': last['decision'] if last else None}}
+    target = safe_output(repo, args.output)
+    if args.command == 'dossier':
+        return write_dossier(target, receipt, report, args.path)
+    return write_receipt(target, receipt)
+
+
 def operate(repo, con, objects, args):
     if args.command == 'stage':
         return stage(repo, con, objects, args)
@@ -219,6 +284,8 @@ def operate(repo, con, objects, args):
                                'decisions': decision_history(con, r['id'])} for r in rows]}
     row = revision(con, args.revision)
     digest = row['digest']
+    if args.command == 'recover':
+        return recover_revision(objects, digest, args.bundle)
     files = checked_files(objects, digest)
     if args.command == 'serve':
         if not 0 <= args.port <= 65535:
@@ -228,10 +295,8 @@ def operate(repo, con, objects, args):
         return {'revision': row['id'], 'digest': digest, 'directory': str(objects / digest),
                 'homepage': str(objects / digest / 'index.html'), 'files': len(files),
                 'warnings': json.loads(row['warnings']), 'selection': json.loads(row['recipe'])}
-    if args.command == 'diff':
-        base = args.against if args.against is not None else row['id'] - 1
-        before = checked_files(objects, revision(con, base)['digest']) if base else {}
-        return {'base': base, 'revision': row['id'], **compare(before, files)}
+    if args.command in ('diff', 'review', 'evidence', 'dossier'):
+        return review_pair(con, objects, row, files, args, repo)
     if row['id'] != latest['id']:
         raise ValueError('revision superseded; review the current candidate')
     if args.command == 'decide':
@@ -323,13 +388,22 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'decide', 'bundle'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
             command.add_argument('--port', type=int, default=0, help='loopback port; default selects a free port')
-        elif name == 'diff':
+        elif name in ('diff', 'review', 'evidence', 'dossier'):
             command.add_argument('--against', type=int, help='baseline revision; use 0 for an empty site')
+            if name == 'review':
+                command.add_argument('--json', action='store_true')
+                command.add_argument('--path', help='show a single exact public path')
+            elif name in ('evidence', 'dossier'):
+                if name == 'dossier':
+                    command.add_argument('--path', help='share excerpts for one exact public path')
+                command.add_argument('output', type=Path)
+        elif name == 'recover':
+            command.add_argument('bundle', type=Path)
         elif name == 'decide':
             command.add_argument('decision', choices=['approve', 'request-changes'])
             command.add_argument('--digest', required=True)
@@ -344,6 +418,8 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
+        elif args.command == 'review' and not args.json:
+            print_review(result)
         else:
             dump_json(result)
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
