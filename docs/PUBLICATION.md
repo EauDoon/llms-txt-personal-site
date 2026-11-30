@@ -1,0 +1,97 @@
+# Review and package a site offline
+
+The workbench runs on Python 3.11 or later with the standard library. Start in
+your fork with its usual `site.config.json` and `template/`. The following
+example uses an article called `field-notes`. Use your own reviewer label and
+reason. Every CLI result except the preview server URL and verification summary
+can be read as JSON where documented below.
+
+## Stage a revision
+
+Create or edit your article in `template/writing/`. For example, start with
+`python scripts/article.py new field-notes --title "Field notes" --description "Notes from the field." --topic Research --updated 2026-11-30`.
+Replace its scaffold with a body, preserving its heading and metadata. Check
+the article's date and facts before moving it into a candidate.
+
+```sh
+python scripts/publication.py stage --promote field-notes
+python scripts/publication.py preview 1
+python scripts/publication.py serve 1
+```
+
+Stage inherits the preceding revision's selection. Use repeated `--promote`
+and `--withdraw` arguments to change several articles together. An article
+selection persists across stages until `--reset SLUG` restores the source
+metadata as its authority. Stage with no options after editing content or
+configuration. A new promotion needs a title, summary, topic, consistent title and heading,
+body and explicit review date. The command reports editorial issues by path.
+A generated candidate must pass the real offline quality checks and artifact
+audit, including local links and fragments. Fix the reported issue and retry.
+
+The stage builds a temporary copy, preserving the authored metadata and the
+existing `site/`. A successful stage prints its revision number, the SHA-256
+of its public manifest and gate warnings. Staging the same public bytes, warnings and
+selection twice reuses the latest revision. Changed selections, warnings or public bytes
+produce a new one. `preview` gives the local snapshot path and warning list.
+`serve` prints a loopback URL for reviewing its pages and search, with a free
+port by default. Visit the URL and press Ctrl-C when finished. Absolute links
+to other websites still point to their authors' destinations.
+
+## Compare and record a decision
+
+```sh
+python scripts/publication.py diff 1
+python scripts/publication.py history
+python scripts/publication.py decide 1 approve --digest REVIEWED_SHA256 --reviewer editor --reason "Checked text and sources."
+python scripts/publication.py bundle 1 field-notes.zip
+```
+
+Replace `REVIEWED_SHA256` with the digest printed by `preview`. Diff lists
+changes in paths, sizes and hashes against the preceding revision. Use
+`--against NUMBER` for another revision, or `--against 0` for a full inventory.
+A recorded `request-changes` decision blocks export until a subsequent approval.
+Each decision retains its operator-supplied label and reason locally. History
+records the order of decisions. The label carries no authentication or signature.
+
+Only the latest reviewed revision can be bundled. Packaging runs the build and
+gates again, compares public bytes with the frozen preview, and creates a new
+ZIP exclusively. If the public source has changed, stage and review it again.
+Retained draft-only edits that leave the public candidate identical require no
+new decision. Existing bundle paths are protected. Use a new name for a new
+revision. Packaging requires a local filesystem that supports hard links.
+
+## Verify or recover elsewhere
+
+Copy the ZIP to the recipient and convey its **reviewed manifest digest** by a
+trusted channel. A recipient with a copy of these scripts needs neither the
+author's config nor editorial state to run the following commands.
+
+```sh
+python scripts/publication_bundle.py verify field-notes.zip --expected-id REVIEWED_SHA256
+python scripts/publication_bundle.py list field-notes.zip --expected-id REVIEWED_SHA256
+python scripts/publication_bundle.py restore field-notes.zip recovered-site --expected-id REVIEWED_SHA256
+```
+
+The verifier checks every file against the manifest, including its path and
+length. Without an expected digest it checks internal consistency only. Restore
+writes verified static files into a fresh directory. Keep the previous bundle
+and expected digest to recover a prior site. Creating two bundles from the
+same approved public bytes yields identical ZIP bytes across supported hosts.
+These commands leave the choice of deploying a recovered directory to its owner.
+
+## Migrate a v1 fork
+
+Keep your existing config, template, authored statuses, build and audit commands.
+The first `stage` uses the same selection as a normal build and establishes the
+first revision. The generator marker in the public manifest changes to 2.0.0.
+Existing articles with no status retain published status. The new editorial
+requirements apply when an operator explicitly promotes an article. For the
+reviewed workflow, publish the verified ZIP's contents. Running the old builder
+still uses the on-disk article statuses and can yield a different selection.
+
+The ignored `.publication-local/` directory holds frozen candidates and a SQLite
+history database. Keep it on a private local filesystem, outside any directory
+your host serves. To retain editorial history, back up that complete directory
+while the workbench is closed. A public bundle contains only deployable site
+files. A lost history can be restarted by staging again and collecting a fresh
+approval. Reviews and draft sources cannot be reconstructed from a public ZIP.

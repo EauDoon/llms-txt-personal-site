@@ -1,0 +1,356 @@
+"""Stage, inspect, review and package immutable local publication candidates."""
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import mimetypes
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from article import one_line
+from build import ROOT, build_site_staged, is_link_like, json_block, load_config, paths_overlap, template_files
+from build_inventory import MAX_FILE_BYTES, MAX_TOTAL_BYTES
+from console_output import configure, dump_json
+from publication_bundle import check_location, create_bundle
+from publishing import article_metadata, review_articles
+from review_build import snapshot, validate_candidate
+from version import __version__
+
+LOCAL = '.publication-local'
+DIGEST = re.compile(r'[0-9a-f]{64}')
+SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS revisions (
+    id INTEGER PRIMARY KEY, digest TEXT NOT NULL, recipe TEXT NOT NULL,
+    warnings TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY, revision INTEGER NOT NULL REFERENCES revisions(id),
+    decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+def real_directory(path):
+    if not path.is_dir() or is_link_like(path):
+        raise ValueError('expected a real directory at ' + str(path))
+    return path
+
+
+@contextlib.contextmanager
+def session(repo):
+    local = repo / LOCAL
+    local.mkdir(mode=0o700, exist_ok=True)
+    real_directory(local)
+    objects = local / 'candidates'
+    objects.mkdir(exist_ok=True)
+    real_directory(objects)
+    db = local / 'history.sqlite3'
+    for path in local.glob(db.name + '*'):
+        if is_link_like(path) or not path.is_file():
+            raise ValueError('invalid local history file')
+    with contextlib.closing(sqlite3.connect(db, timeout=30)) as con:
+        con.row_factory = sqlite3.Row
+        con.execute('PRAGMA foreign_keys=ON')
+        con.executescript(SCHEMA)
+        with con:
+            con.execute('BEGIN IMMEDIATE')
+            yield con, objects
+
+
+def selection(previous, promote, withdraw, reset):
+    result = previous.copy()
+    seen = set()
+    for slugs, status in ((promote, 'published'), (withdraw, 'draft'), (reset, None)):
+        for slug in slugs:
+            if len(slug) > 80 or not SLUG.fullmatch(slug):
+                raise ValueError('invalid article slug: ' + slug)
+            if slug in seen:
+                raise ValueError('conflicting or repeated selection: ' + slug)
+            seen.add(slug)
+            if status is None:
+                if slug not in result:
+                    raise ValueError('no staged override to reset: ' + slug)
+                del result[slug]
+            else:
+                result[slug] = status
+    return result
+
+
+def set_status(path, status):
+    if not path.is_file():
+        raise ValueError('selected article missing: writing/' + path.name)
+    source = path.read_bytes().decode('utf-8-sig')
+    article_metadata(source)  # Reject malformed original metadata before editing.
+    leading = re.match(r'\s*<!--(.*?)-->', source, re.DOTALL)
+    if leading:
+        meta = leading[1]
+        status_field = re.compile(r'(?im)^[^\S\n]*status[^\S\n]*:[^\n]*$')
+        if status_field.search(meta):
+            meta = status_field.sub('status: ' + status, meta, count=1)
+        else:
+            meta = '\nstatus: ' + status + '\n' + meta
+        source = source[:leading.start(1)] + meta + source[leading.end(1):]
+    else:
+        source = '<!--\nstatus: ' + status + '\n-->\n' + source
+    with path.open('w', encoding='utf-8', newline='') as stream:
+        stream.write(source)
+
+
+def build_selection(repo, recipe, work, cfg):
+    template = work / 'template'
+    template.mkdir()
+    used = 0
+    authored_paths = set()
+    for src, relative in template_files(repo / 'template'):
+        authored_paths.add(Path(relative).as_posix())
+        target = template / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(src, 'rb') as stream:
+            data = stream.read(MAX_FILE_BYTES + 1)
+        used += len(data)
+        if len(data) > MAX_FILE_BYTES or used > MAX_TOTAL_BYTES:
+            raise ValueError('source changed beyond the build budget')
+        target.write_bytes(data)
+    for slug, status in recipe.items():
+        source_name = 'writing/' + slug + '.md'
+        if source_name not in authored_paths:
+            raise ValueError('selected article missing with this spelling: ' + source_name)
+        set_status(template / source_name, status)
+    review = review_articles(template, cfg)
+    selected = {'writing/' + slug + '.md' for slug, status in recipe.items() if status == 'published'}
+    issues = ['%s: %s' % (article['path'], issue) for article in review['articles']
+              if article['path'] in selected for issue in article['errors'] + article['warnings']]
+    if issues:
+        raise ValueError('selected articles need editorial work:\n' + '\n'.join(issues))
+    output = work / 'site'
+    with contextlib.redirect_stdout(io.StringIO()):
+        build_site_staged(str(template), str(output), dict(cfg, **json_block(cfg)))
+    gate = validate_candidate(output, cfg, work)
+    digest = hashlib.sha256((output / 'content-manifest.json').read_bytes()).hexdigest()
+    return output, digest, gate['warnings']
+
+
+def revision(con, number):
+    row = con.execute('SELECT * FROM revisions WHERE id=?', (number,)).fetchone()
+    if row is None:
+        raise ValueError('unknown revision: ' + str(number))
+    return row
+
+
+def current(con):
+    return con.execute('SELECT * FROM revisions ORDER BY id DESC LIMIT 1').fetchone()
+
+
+def checked_files(objects, digest):
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise ValueError('invalid candidate digest')
+    directory = real_directory(objects / digest)
+    files = snapshot(directory)
+    manifest = files.get('content-manifest.json')
+    if not manifest or manifest['sha256'] != digest:
+        raise ValueError('frozen candidate manifest changed')
+    recorded = json.loads((directory / 'content-manifest.json').read_text(encoding='utf-8'))
+    actual = [files[k] for k in sorted(files) if k != 'content-manifest.json']
+    if sorted(recorded['files'], key=lambda item: item['path']) != actual:
+        raise ValueError('frozen candidate files changed')
+    return files
+
+
+def stage(repo, con, objects, args):
+    previous = current(con)
+    recipe = selection(json.loads(previous['recipe']) if previous else {},
+                       args.promote, args.withdraw, args.reset)
+    with tempfile.TemporaryDirectory(dir=objects.parent, prefix='build-') as tmp:
+        output, digest, warnings = build_selection(repo, recipe, Path(tmp), load_config())
+        target = objects / digest
+        if os.path.lexists(target):
+            checked_files(objects, digest)
+        else:
+            output.rename(target)
+        if (previous and digest == previous['digest'] and json.loads(previous['recipe']) == recipe
+                and json.loads(previous['warnings']) == warnings):
+            return {'revision': previous['id'], 'digest': digest, 'reused': True, 'warnings': warnings}
+        row = con.execute('INSERT INTO revisions(digest, recipe, warnings) VALUES (?, ?, ?)',
+                          (digest, json.dumps(recipe, sort_keys=True), json.dumps(warnings)))
+        return {'revision': row.lastrowid, 'digest': digest, 'reused': False, 'warnings': warnings}
+
+
+def decision_history(con, number):
+    return [dict(row) for row in con.execute(
+        'SELECT decision, reviewer, reason, created FROM decisions WHERE revision=? ORDER BY id', (number,))]
+
+
+def compare(before, after):
+    return {
+        'added': [after[p] for p in sorted(after.keys() - before.keys())],
+        'removed': [before[p] for p in sorted(before.keys() - after.keys())],
+        'changed': [{'path': p, 'before': before[p], 'after': after[p]}
+                    for p in sorted(before.keys() & after.keys()) if before[p] != after[p]],
+        'unchanged': sum(before[p] == after[p] for p in before.keys() & after.keys()),
+    }
+
+
+def safe_output(repo, path):
+    path = check_location(path)
+    for name in (LOCAL, 'template', 'site', '.git', 'example', 'scripts', 'tests'):
+        if paths_overlap(str(path), str(repo / name)):
+            raise ValueError('choose an output away from repository sources, state and site')
+    return path
+
+
+def operate(repo, con, objects, args):
+    if args.command == 'stage':
+        return stage(repo, con, objects, args)
+    latest = current(con)
+    if args.command == 'history':
+        rows = con.execute('SELECT id, digest, recipe, created FROM revisions ORDER BY id')
+        return {'revisions': [{'revision': r['id'], 'digest': r['digest'], 'created': r['created'],
+                               'selection': json.loads(r['recipe']), 'superseded': r['id'] != latest['id'],
+                               'decisions': decision_history(con, r['id'])} for r in rows]}
+    row = revision(con, args.revision)
+    digest = row['digest']
+    files = checked_files(objects, digest)
+    if args.command == 'serve':
+        if not 0 <= args.port <= 65535:
+            raise ValueError('port must be in 0..65535')
+        return objects / digest, files
+    if args.command == 'preview':
+        return {'revision': row['id'], 'digest': digest, 'directory': str(objects / digest),
+                'homepage': str(objects / digest / 'index.html'), 'files': len(files),
+                'warnings': json.loads(row['warnings']), 'selection': json.loads(row['recipe'])}
+    if args.command == 'diff':
+        base = args.against if args.against is not None else row['id'] - 1
+        before = checked_files(objects, revision(con, base)['digest']) if base else {}
+        return {'base': base, 'revision': row['id'], **compare(before, files)}
+    if row['id'] != latest['id']:
+        raise ValueError('revision superseded; review the current candidate')
+    if args.command == 'decide':
+        if args.digest != digest:
+            raise ValueError('review digest does not match candidate')
+        reviewer = one_line(args.reviewer, 'reviewer', 120)
+        reason = one_line(args.reason, 'reason', 1000)
+        con.execute('INSERT INTO decisions(revision, decision, reviewer, reason) VALUES (?, ?, ?, ?)',
+                    (row['id'], args.decision, reviewer, reason))
+        return {'revision': row['id'], 'digest': digest, 'decision': args.decision}
+    decisions = decision_history(con, row['id'])
+    if not decisions or decisions[-1]['decision'] != 'approve':
+        raise ValueError('the current candidate requires operator approval')
+    target = safe_output(repo, args.output)
+    with tempfile.TemporaryDirectory(dir=objects.parent, prefix='recheck-') as tmp:
+        output, observed, warnings = build_selection(repo, json.loads(row['recipe']), Path(tmp), load_config())
+        if observed != digest or snapshot(output) != files:
+            raise ValueError('public inputs changed; stage and review a new revision')
+        if warnings != json.loads(row['warnings']):
+            raise ValueError('gate warnings changed; stage and review a new revision')
+        create_bundle(output, target, digest)
+    return {'revision': row['id'], 'digest': digest, 'bundle': str(target), 'files': len(files)}
+
+
+def serve_preview(directory, files, port):
+    """Serve a bounded snapshot of the reviewed bytes on this computer."""
+    content = {}
+    for name, record in files.items():
+        path = directory / name
+        with path.open('rb') as stream:
+            data = stream.read(record['bytes'] + 1)
+        if hashlib.sha256(data).hexdigest() != record['sha256']:
+            raise ValueError('preview changed while opening ' + name)
+        content[name] = data
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass  # Preview queries stay out of console logs.
+
+        def serve(self, send_body):
+            if self.headers.get('Host') != '127.0.0.1:%d' % self.server.server_port:
+                self.send_error(403)
+                return
+            try:
+                name = unquote(urlsplit(self.path).path, errors='strict').removeprefix('/')
+            except ValueError:
+                self.send_error(400)
+                return
+            if not name or name.endswith('/'):
+                name += 'index.html'
+            if name not in content:
+                self.send_error(404)
+                return
+            body = content[name]
+            self.send_response(200)
+            self.send_header('Content-Type', mimetypes.guess_type(name)[0] or 'application/octet-stream')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Content-Security-Policy',
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                             "frame-ancestors 'none'; frame-src 'none'; object-src 'none'; "
+                             "base-uri 'none'; form-action 'none'")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(body)
+
+        def do_GET(self):
+            self.serve(True)
+
+        def do_HEAD(self):
+            self.serve(False)
+
+    with ThreadingHTTPServer(('127.0.0.1', port), Handler) as server:
+        print('http://127.0.0.1:%d/' % server.server_port, flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+def main(argv=None):
+    configure()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', action='version', version='%(prog)s ' + __version__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    staging = commands.add_parser('stage', help='build a revision, inheriting the current selection')
+    for option in ('promote', 'withdraw', 'reset'):
+        staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
+    commands.add_parser('history', help='show revisions and operator decisions')
+    for name in ('preview', 'serve', 'diff', 'decide', 'bundle'):
+        command = commands.add_parser(name)
+        command.add_argument('revision', type=int)
+        if name == 'serve':
+            command.add_argument('--port', type=int, default=0, help='loopback port; default selects a free port')
+        elif name == 'diff':
+            command.add_argument('--against', type=int, help='baseline revision; use 0 for an empty site')
+        elif name == 'decide':
+            command.add_argument('decision', choices=['approve', 'request-changes'])
+            command.add_argument('--digest', required=True)
+            command.add_argument('--reviewer', required=True)
+            command.add_argument('--reason', required=True)
+        elif name == 'bundle':
+            command.add_argument('output', type=Path)
+    args = parser.parse_args(argv)
+    try:
+        repo = Path(ROOT)
+        with session(repo) as (con, objects):
+            result = operate(repo, con, objects, args)
+        if args.command == 'serve':
+            serve_preview(*result, args.port)
+        else:
+            dump_json(result)
+    except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
+        print('Publication failed: %s' % exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
