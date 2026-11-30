@@ -142,23 +142,6 @@ def proof_for(con, finding):
     return dict(proof, proof_sha256=digest)
 
 
-def evidence_summary(con, files):
-    totals = {'operator_judgments': 0, 'substitutions_on_current_file_bytes': 0, 'historical_substitutions_only': 0}
-    for row in con.execute('SELECT finding, disposition FROM review_dispositions ORDER BY finding'):
-        if row['disposition'] != 'corrected':
-            totals['operator_judgments'] += 1
-            continue
-        proof = proof_for(con, row['finding'])
-        if proof is None:
-            raise ValueError('missing stored correction evidence')
-        current = files.get(proof['path'])
-        if current and current['sha256'] == proof['evaluated_file_sha256']:
-            totals['substitutions_on_current_file_bytes'] += 1
-        else:
-            totals['historical_substitutions_only'] += 1
-    return totals
-
-
 def resolve(con, args, current, proof=None):
     row = con.execute(
         'SELECT q.revision FROM review_findings f JOIN review_responses r ON r.digest=f.response '

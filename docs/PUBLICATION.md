@@ -320,8 +320,81 @@ Approval and bundle creation report counts for the workspace's resolved findings
 current file at the same path. An unrelated edit on another page leaves that
 evidence current. Any byte change or removal of the evaluated file moves that
 proof to `historical_substitutions_only`, even if its wording remains equivalent.
-A later reversion requires the new revision's own approval. If an operator
-approves it, the bundle summary reports historical evidence and zero current
-substitutions for that finding. The original proof remains reproducible against
+In 2.3 an operator could approve that revision directly. Starting with 2.4, a
+previously blocking correction requires the release clearance described below. The original proof remains reproducible against
 its pinned revisions. The private feedback history retains the quotes, reasons
 and proofs. The deployable ZIP, dossiers and portable receipts exclude them.
+
+
+## Clear a changed page for release
+
+Suppose a blocking finding challenged “weekly” in revision 2. You verified a
+replacement of “monthly” and closed the finding on revision 3. Later, revision 4
+edits that page. Check what carries forward before approving revision 4.
+
+```sh
+python scripts/publication.py release-review 4
+```
+
+The private report lists unresolved blocking findings and each previously
+blocking correction whose page has changed bytes or disappeared. For each
+clearance it shows the finding, path, original lines and quote, previously
+verified passage, prior proof digest and status. An unchanged corrected page
+retains its original evidence. A changed advisory finding contributes to the
+historical evidence count and does not require clearance.
+
+To carry forward the recorded replacement, use the candidate digest and prior
+proof from the report. Supply the actual revision and finding number.
+
+```sh
+python scripts/publication.py clear-release 4 1 revalidate --digest MANIFEST_SHA256 --prior-proof ORIGINAL_PROOF_SHA256 --operator editor --reason "The new paragraph preserves the corrected reporting interval."
+python scripts/publication.py decide 4 approve --digest MANIFEST_SHA256 --reviewer editor --reason "Reviewed the current publication."
+python scripts/publication.py bundle 4 field-notes.zip
+```
+
+Revalidation repeats the original challenge against the verified frozen files.
+The recorded replacement passage must still occur uniquely in the aligned edit,
+with a surviving, unique neighboring line at a matching edge. This permits an
+adjacent new paragraph while distinguishing copied passages and competing
+replacements. Passage comparison preserves punctuation, signs and case, folds
+whitespace within each line and accepts canonically equivalent Unicode. The
+private clearance includes the fresh comparison and its digest. Check the
+result against your sources to decide whether the wording is accurate.
+
+If revision 4 restores “weekly”, `revalidate` reports `retained`. The hold
+persists. A different replacement, a removed passage, or ambiguous alignment
+also calls for an editorial decision. Edit and stage a new candidate, or
+explicitly accept this particular revision with a dated, attributed exception
+in the private workbench.
+
+```sh
+python scripts/publication.py clear-release 4 1 exception --digest MANIFEST_SHA256 --prior-proof ORIGINAL_PROOF_SHA256 --operator editor --reason "The current source now specifies weekly reporting."
+python scripts/publication.py release-review 4
+python scripts/publication.py decide 4 approve --digest MANIFEST_SHA256 --reviewer editor --reason "Checked the new reporting period."
+python scripts/publication.py bundle 4 field-notes.zip
+```
+
+An exception leaves the substitution historical and appears in the separate
+exception count. Approval and ZIP creation require clearance of every affected
+blocking finding. After the last clearance, record approval as a separate step.
+A clearance belongs to one revision, including when a new warning changes only
+the revision number. Repeating the same clearance returns its original receipt.
+A conflicting clearance on that revision is refused. To reverse an approval,
+use the existing `decide ... request-changes` command.
+
+### Upgrade a 2.3 workbench
+
+Back up the complete private `.publication-local/` directory while closed.
+The first 2.4 invocation adds the local clearance table. Existing history and
+original correction proofs remain readable. Use `release-review REV` to read
+the clearances recorded against a pinned revision, and `feedback ORIGINAL_REV`
+to read the original resolution. Previously issued ZIPs still verify and restore
+with their original manifest digest.
+
+An upgraded workspace with an old approval and a historical blocking correction
+holds new ZIP export for clearance and a fresh approval. Stage after upgrading
+to build with the new generator version. A fresh stage needs its own clearance
+even if an earlier revision was cleared. Clearance statements, operator names
+and reasons live in the private SQLite database. Portable review packets and
+public ZIPs exclude them. Restore a private backup to recover a damaged
+clearance record.
