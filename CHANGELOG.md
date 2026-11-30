@@ -4,6 +4,13 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-30
+
+### Added
+
+- Inspect release holds for previously blocking findings after their corrected page changes. Revalidate the original substitution on current frozen text or record a private, revision-specific exception. Approval and new ZIP exports enforce every required clearance.
+- Retain the original correction, prior decisions and issued ZIPs across upgrade. The release report names pending findings and lets an operator retrieve the clearance used on an earlier revision.
+
 ## [2.3.0] - 2026-11-30
 
 ### Added
@@ -153,6 +160,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.4.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#clear-a-changed-page-for-release
 [2.3.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#verify-the-wording-used-to-close-a-finding
 [2.2.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#return-findings-to-the-operator
 [2.1.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#compare-the-words-and-share-review-evidence
