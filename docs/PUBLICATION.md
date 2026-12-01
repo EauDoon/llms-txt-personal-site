@@ -602,3 +602,86 @@ Existing frozen revisions, V2 bundles, and paired review receipts work with
 the new comparison. When upgrading from 2.6, stage the authoring sources
 with the new generator version and obtain a fresh rescue plan ID before
 applying a previously planned draft.
+
+## Act on a citation change
+
+Suppose revision 2 changes a supporting file used by two articles. One author
+can keep the existing wording after checking the new evidence. The other
+article needs a correction. Preview a case using the exact source path from
+the citation-impact report.
+
+```sh
+python scripts/publication.py citation-impact 2 --against 1 --source support.txt
+python scripts/publication.py citation-case 2 --against 1 --source support.txt
+python scripts/publication.py citation-case 2 --against 1 --source support.txt --open CASE_ID
+python scripts/publication.py citation-work 2 --case CASE_ID
+```
+
+Use the case ID from the preview. Opening the case enrolls the listed articles
+and holds new release approvals and ZIP exports until they have been reviewed.
+A plain citation-impact report or case preview is read-only. If the current
+revision already has an approval, a new ZIP needs a fresh approval after the
+review. Previously issued ZIPs remain independently verifiable.
+
+The case identifies observed static citations and retains the original scan's
+coverage, including partial results. Inspect that coverage before opening the
+case. An omitted article, an external source or a citation introduced on a
+later revision falls outside its enrollment. Use `--article writing/name.md`
+to plan a case for a specific observed article. The original plan pins the
+baseline and candidate manifests, both source identities and each enrolled
+Markdown file.
+
+Inspect an item and use the token from its most recent view.
+
+```sh
+python scripts/publication.py citation-work 2 --case CASE_ID --article writing/dispatch.md
+python scripts/publication.py citation-decide 2 CASE_ID writing/dispatch.md accept --expected FIRST_TOKEN --operator editor --reason "The current evidence still supports this wording."
+python scripts/publication.py citation-decide 2 CASE_ID writing/second.md request-changes --expected SECOND_TOKEN --operator editor --reason "Revise the estimate against the new evidence."
+```
+
+The focused view shows bounded supporting-file and article wording changes.
+An item records the public site's identity, the Markdown and HTML hashes,
+and the resolved source member and hash. `accept` records the operator's
+judgment about the current evidence. `request-changes` holds the item. The
+operator and rationale stay in local history. Tokens bind the exact item,
+current revision, evidence and latest decision. Exact retries return the
+existing receipt. Re-read the item after another operator acts or after
+staging.
+
+Edit the second article and stage it using the normal workflow. First-stage
+revision numbers vary by workspace. In this example the edit creates revision 3.
+
+```sh
+python scripts/publication.py stage
+python scripts/publication.py citation-work 3 --case CASE_ID --article writing/second.md
+python scripts/publication.py citation-decide 3 CASE_ID writing/second.md accept --expected NEW_TOKEN --operator editor --reason "Checked the revised estimate against the current source."
+python scripts/publication.py decide 3 approve --digest MANIFEST_SHA --reviewer editor --reason "Reviewed the corrected release."
+python scripts/publication.py bundle 3 reviewed.zip
+```
+
+While a case is active, a previous acceptance carries forward when all of
+that item's evidence is identical. Changing the article, its public HTML
+companion, the supporting member or its bytes brings the item back for
+review. A change to a shared source can affect multiple item decisions.
+If both article paths have disappeared, use `confirm-withdrawal` with a
+reason after inspecting the current candidate. An HTML-only companion still
+counts as public and requires review.
+
+Approval seals all ready active cases in the same database transaction.
+Other publication gates must also pass. A single outstanding item holds the
+release. A sealed case records the closing approval and stops following
+subsequent changes. To read it, use `citation-work REV --case CASE_ID` with
+its sealed revision number or the current revision. To see all active and
+sealed case IDs, run `citation-work` with the current revision number.
+
+### Preserve private case records
+
+The 2.8 workbench adds its private case tables on the first invocation.
+Earlier workspaces start with no open cases. Back up the entire closed
+`.publication-local/` directory to retain the cases, dispositions, reasons
+and frozen revisions. A damaged candidate can be repaired with its matching
+public ZIP using `recover`. To restore a damaged decision record, recover the
+private backup. Per-record SHA-256 receipts detect inconsistent stored data;
+they do not authenticate identity or protect against someone rewriting the
+entire local database. Public ZIPs and portable citation-impact receipts
+contain no case history.
