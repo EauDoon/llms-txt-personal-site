@@ -353,12 +353,22 @@ def operate(repo, con, objects, args):
         return citation_case.open_case(con, plan, identifier, args.open)
     if args.command == 'release-review':
         return release_clearance.review(con, row, files)
-    historical_case = args.command == 'citation-work' and args.case_id
-    if row['id'] != latest['id'] and not historical_case:
-        raise ValueError('revision superseded; review the current candidate')
 
     def site_for(record):
         return json.loads((objects / record['digest'] / 'content-manifest.json').read_bytes())['site']
+
+    if args.command == 'citation-release':
+        import citation_release
+        if latest['id'] == row['id'] and citation_case.active_cases(con):
+            raise ValueError('a citation case is open on the current release; complete review before issuing a receipt')
+        payload = citation_case.release_payload(con, row, args.case_id, files, site_for(row))
+        target = safe_output(repo, args.output)
+        citation_release.inspect_archives(payload, args.baseline, args.bundle)
+        return citation_release.write_receipt(target, payload)
+
+    historical_case = args.command == 'citation-work' and args.case_id
+    if row['id'] != latest['id'] and not historical_case:
+        raise ValueError('revision superseded; review the current candidate')
 
     if args.command == 'citation-work':
         if args.case_id:
@@ -508,7 +518,7 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact', 'citation-case', 'citation-work', 'citation-decide'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact', 'citation-case', 'citation-work', 'citation-decide', 'citation-release'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
@@ -539,6 +549,11 @@ def main(argv=None):
                 command.add_argument('--proof', help='exact digest from the correction comparison')
                 command.add_argument('--operator', required=True)
                 command.add_argument('--reason', required=True)
+        elif name == 'citation-release':
+            command.add_argument('case_id', help='ID of the sealed citation case')
+            command.add_argument('bundle', type=Path, help='previously exported closing publication ZIP')
+            command.add_argument('output', type=Path, help='new redacted receipt file')
+            command.add_argument('--baseline', required=True, type=Path, help='publication ZIP for the case baseline')
         elif name == 'citation-work':
             command.add_argument('--case', dest='case_id', help='inspect decisions and current or sealed evidence')
             command.add_argument('--article', help='focus an enrolled article and compare its source and article wording')
@@ -585,7 +600,7 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
-        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact', 'citation-case', 'citation-work', 'citation-decide'):
+        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact', 'citation-case', 'citation-work', 'citation-decide', 'citation-release'):
             print(json.dumps(result, indent=2, ensure_ascii=True))
         elif args.command == 'review' and not args.json:
             print_review(result)
