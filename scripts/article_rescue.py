@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
+import citation_impact
 from build import is_link_like, load_config
 from build_inventory import MAX_FILE_BYTES
 from publication_bundle import MANIFEST, inspect_bundle
@@ -51,7 +52,9 @@ def read_article(work, archive, archive_id, name, site):
     source_ids = {'archive_manifest': archive_id, 'article_sha256': info['files'][name],
                   'body_sha256': digest(body.encode('utf-8')), 'draft_sha256': digest(draft_bytes)}
     shown = ''.join(body[:3000].splitlines(keepends=True)[:20])
-    return draft_bytes, source_ids, {'markdown': shown, 'truncated': len(shown) < len(body)}
+    records = {p: {'path': p, 'bytes': (extracted / p).stat().st_size, 'sha256': checksum}
+               for p, checksum in info['files'].items()}
+    return draft_bytes, source_ids, {'markdown': shown, 'truncated': len(shown) < len(body)}, records
 
 
 def destination(repo, slug, draft):
@@ -105,7 +108,7 @@ def rescue(repo, row, objects, files, args, build_selection):
         raise ValueError('current configuration differs from the frozen site origin')
     with tempfile.TemporaryDirectory(dir=objects.parent, prefix='article-rescue-') as tmp:
         work = Path(tmp)
-        draft, source, excerpt = read_article(work, args.archive, args.archive_id, name, site)
+        draft, source, excerpt, archived_files = read_article(work, args.archive, args.archive_id, name, site)
         target = destination(repo, slug, draft)
         base = work / 'base'
         base.mkdir()
@@ -127,8 +130,13 @@ def rescue(repo, row, objects, files, args, build_selection):
             impact = {'status': 'checked', 'manifest': candidate, 'warning_count': len(warnings),
                       'added': sorted(predicted.keys() - files.keys()), 'removed': sorted(files.keys() - predicted.keys()),
                       'changed': sorted(p for p in predicted.keys() & files.keys() if predicted[p] != files[p])}
+        archived_dir = work / 'archived'
+        # Compare the archived article's links with current frozen support, including
+        # when its promotion is held and no complete projected site is available.
+        citations = citation_impact.report(archived_dir, archived_files, objects / row['digest'], files,
+                                           article=name, body_snapshot=(archived_dir, archived_files))
         plan = {'format': 'site-article-rescue/1', 'site': site, 'revision': row['id'], 'current_manifest': row['digest'],
-                'article': name, 'source': source, 'promotion_preview': impact}
+                'article': name, 'source': source, 'promotion_preview': impact, 'citation_impact': citations}
         plan_id = digest(json.dumps(plan, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode('ascii'))
         status = 'planned'
         if args.apply is not None:

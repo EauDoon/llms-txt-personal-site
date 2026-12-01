@@ -79,6 +79,8 @@ Use the [editorial comparison and evidence guide](docs/PUBLICATION.md#compare-th
 [Verify a textual correction](docs/PUBLICATION.md#verify-the-wording-used-to-close-a-finding) against the frozen revisions or record an attributed editorial judgment.
 [Review a correction after its page changes](docs/PUBLICATION.md#clear-a-changed-page-for-release) before approving the next release.
 
+[Find articles that cite a changed public source](docs/PUBLICATION.md#review-articles-that-cite-changed-sources) and compare the supporting wording across releases.
+
 The publishing workflow now includes draft-first article creation, a read-only editorial report, and an exact candidate-build change review. Core pages have readable HTML companions; writing is browsable by declared dates and authored topics, with related-article links and shareable filtered search.
 
 ```bash

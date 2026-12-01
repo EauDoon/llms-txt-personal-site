@@ -166,6 +166,10 @@ class ArticleRescueTests(unittest.TestCase):
         args = self.args(current)
         plan = cli(self.repo, *args)
         self.assertEqual(plan['promotion_preview'], {'status': 'review required', 'check': 'artifact audit'})
+        citation = plan['citation_impact']
+        self.assertEqual(citation['article_body_manifest'], self.earlier['digest'])
+        self.assertEqual(citation['candidate_manifest'], current['digest'])
+        self.assertEqual([(r['source'], r['state']) for r in citation['sources']], [('support.txt', 'removed')])
         cli(self.repo, *args, '--apply', plan['plan_id'])
         self.assertFalse((self.repo / 'template/support.txt').exists())
         self.assertEqual(cli(self.repo, 'stage')['digest'], current['digest'])
