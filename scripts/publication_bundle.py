@@ -49,7 +49,7 @@ def check_names(names):
             entries[key] = entry
 
 
-def check_manifest(manifest_bytes, records, expected_id):
+def check_manifest(manifest_bytes, records, expected_id, *, include_site=False):
     digest = hashlib.sha256(manifest_bytes).hexdigest()
     if expected_id is not None and expected_id != digest:
         raise ValueError("bundle differs from the expected candidate ID")
@@ -69,7 +69,10 @@ def check_manifest(manifest_bytes, records, expected_id):
         declared[item["path"]] = (item["bytes"], item["sha256"])
     if declared != {name: record for name, record in records.items() if name != MANIFEST}:
         raise ValueError("content manifest does not match the bundle files")
-    return {"version": 1, "candidate_id": digest, "files": {p: r[1] for p, r in sorted(records.items())}}
+    result = {"version": 1, "candidate_id": digest, "files": {p: r[1] for p, r in sorted(records.items())}}
+    if include_site:
+        result["site"] = manifest.get("site")
+    return result
 
 
 def check_location(path):
@@ -152,7 +155,7 @@ def check_directory_bounds(stream):
     return total
 
 
-def inspect_bundle(path, expected_id, destination=None):
+def inspect_bundle(path, expected_id, destination=None, *, include_site=False):
     path = check_location(path)
     if not path.is_file():
         raise ValueError("bundle must be a regular file")
@@ -191,7 +194,7 @@ def inspect_bundle(path, expected_id, destination=None):
         raise ValueError("invalid publication ZIP") from exc
     if manifest is None:
         raise ValueError("missing content manifest")
-    return check_manifest(manifest, records, expected_id)
+    return check_manifest(manifest, records, expected_id, include_site=include_site)
 
 
 def verify_bundle(path, expected_id=None):
@@ -215,7 +218,7 @@ def restore_bundle(path, target, expected_id=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog="For rollback planning and local tree readback, use publication_rollback.py.")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("verify", "list", "restore"):

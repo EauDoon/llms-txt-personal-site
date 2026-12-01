@@ -30,6 +30,7 @@ CLIS = (
     "article.py",
     "publication.py",
     "publication_bundle.py",
+    "publication_rollback.py",
     "publication_evidence.py",
     "review_reply.py",
     "score_identity_eval.py",

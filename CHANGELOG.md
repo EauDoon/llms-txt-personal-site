@@ -4,6 +4,13 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-01
+
+### Added
+
+- Plan a rollback between independently pinned public ZIPs for one site, inspect affected paths and compare the wording of a selected page without the authoring workspace.
+- Prepare a fresh local target and verify every materialized public byte and path. Readback detects stale files left by an overlay, same-length edits, missing files, type conflicts and unexpected entries. Unknown local names and contents stay out of reports.
+
 ## [2.4.0] - 2026-11-30
 
 ### Added
@@ -160,6 +167,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.5.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#rehearse-a-rollback-from-two-public-bundles
 [2.4.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#clear-a-changed-page-for-release
 [2.3.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#verify-the-wording-used-to-close-a-finding
 [2.2.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#return-findings-to-the-operator

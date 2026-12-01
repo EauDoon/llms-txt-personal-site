@@ -398,3 +398,65 @@ even if an earlier revision was cleared. Clearance statements, operator names
 and reasons live in the private SQLite database. Portable review packets and
 public ZIPs exclude them. Restore a private backup to recover a damaged
 clearance record.
+
+## Rehearse a rollback from two public bundles
+
+Copy the recovery scripts and two site ZIPs to an offline computer. Bring each
+ZIP's public manifest digest from a trusted record. Select the release you
+believe is currently in use and the release you intend to restore. The order is
+your decision. ZIP timestamps and generator versions cannot establish it.
+
+```sh
+python scripts/publication_rollback.py plan current.zip previous.zip --current-id CURRENT_SHA --target-id PREVIOUS_SHA
+python scripts/publication_rollback.py plan current.zip previous.zip --current-id CURRENT_SHA --target-id PREVIOUS_SHA --path about.md
+```
+
+Both archives must verify in full and declare the same HTTPS site origin.
+The plan lists target-only paths to restore, current-only paths to retire,
+shared paths to replace, and a count of unchanged files. A focused plan also
+shows the bounded editorial comparison from current to target. This can
+include words removed from the current release. Keep it with the intended
+reviewers. The same pair and direction produce the same `plan_id` for both
+views. Reversing two different releases changes the ID. An identical pair has
+an empty change list.
+
+Prepare a complete target in an unused local directory. Replace the digest
+placeholders with your independently retained manifest IDs and the printed
+plan ID.
+
+```sh
+python scripts/publication_rollback.py prepare current.zip previous.zip recovered-site --current-id CURRENT_SHA --target-id PREVIOUS_SHA --plan-id PLAN_ID
+python scripts/publication_rollback.py check current.zip previous.zip recovered-site --current-id CURRENT_SHA --target-id PREVIOUS_SHA --plan-id PLAN_ID
+```
+
+Preparation verifies and stages the selected ZIP, independently reads back
+its files, and exposes the completed directory. It refuses an occupied
+destination. To check a copy made by some other process, pass that directory
+to `check`. Keep the scripts and ZIPs outside the directory being checked.
+Use a stationary local copy. Concurrent writes can prevent a consistent view.
+
+If someone copied the earlier release over the current one, its manifest may
+be exactly right while a withdrawn page still exists. `retired_paths_present`
+identifies those public paths. `changed` flags bytes that disagree even when
+file lengths match. `missing`, `wrong_type` and `retired_directories_present`
+identify other discrepancies. `unknown_entries` counts unexpected entries at
+the boundary of known public directories. Each unknown subtree counts once.
+Its names and contents stay private. The check also covers the manifest, host
+configuration and dotfiles declared in the ZIP. Links and special files cannot
+satisfy a required regular file.
+
+Read the exit status in a recovery script. Status 0 means the plan completed or
+the checked directory matched exactly. Status 1 means a complete readback
+found drift and wrote a JSON report. Status 2 means the comparison could not
+complete, for example because the archive is damaged, a pin or plan ID differs,
+or the destination exists. When a copy has drifted, keep it for investigation
+and repeat `prepare` into another fresh directory. To inspect the repaired
+copy independently, run `check` again.
+
+### Use earlier bundles
+
+Version 2.5 reads the existing V2 public ZIP and manifest formats. The recovery
+commands require only those archives, their expected IDs and the scripts.
+Private review decisions, source drafts and host state require their own
+records. These checks establish the contents of local files. Use the existing live
+checker when you also need to verify what a host serves.
