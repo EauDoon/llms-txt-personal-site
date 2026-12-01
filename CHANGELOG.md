@@ -4,6 +4,13 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-01
+
+### Added
+
+- Identify articles whose rendered links or embedded images refer to a public file that changed between frozen revisions. Focus a supporting path for bounded wording evidence, or replay the same comparison from a pinned receipt and two public ZIPs.
+- Article recovery now reports changes to cited sources even when the recovered wording is identical and the build passes. Coverage counters identify unread or truncated input and separate external and query-dependent references.
+
 ## [2.6.0] - 2026-12-01
 
 ### Added
@@ -174,6 +181,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.7.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#review-articles-that-cite-changed-sources
 [2.6.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#recover-one-archived-article-as-a-draft
 [2.5.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#rehearse-a-rollback-from-two-public-bundles
 [2.4.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#clear-a-changed-page-for-release
