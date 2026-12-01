@@ -525,3 +525,80 @@ Archived Markdown containing an active configuration placeholder is refused. Rel
 review. The current generator produces the new article companion. The ordinary
 release gate still requires the actual promoted revision to be approved. The
 existing format for public ZIPs and the private history schema remain compatible.
+
+## Review articles that cite changed sources
+
+A public source can change at the same URL while the article citing it builds
+successfully and still says exactly the same thing. Compare the baseline
+and candidate revisions before deciding whether an article needs another
+fact check.
+
+```sh
+python scripts/publication.py citation-impact 5 --against 4
+python scripts/publication.py citation-impact 5 --against 4 --source support.txt
+python scripts/publication.py citation-impact 5 --against 4 --article writing/field-notes.md
+```
+
+Each source row names the public supporting path, the current articles that
+link to it, the member on each side and its exact SHA-256. States distinguish
+changed, added, removed and unavailable files. An exact source focus also
+shows an unchanged cited file. An uncited file has no row. Relative, absolute
+same-origin and embedded image links follow the shipped Markdown renderer.
+Repeated references from one article count once per resolved source path.
+
+For a focused .txt or .md file, the report shows bounded changed lines.
+For HTML it compares static text. A binary file has inventory evidence only.
+File hashes cover the whole file. A hash change can come from navigation or
+formatting. Fragment links identify the containing file. Check the named
+passage and anchor as part of your editorial review. A source can still be
+inaccurate with exactly the same bytes.
+
+Read `coverage` alongside the rows. External destinations are counted without
+fetching or printing their addresses. Links to the same article are counted
+separately. Same-origin URLs with query parameters require separate review
+and make `complete_local_inventory` false. Code samples and hidden Markdown
+guidance do not produce body links. Generated navigation, external content,
+other articles' own citations and links inside linked files are outside this
+one-hop comparison.
+
+One scan reads up to 128 articles, 256 KiB per article and 2 MiB of article
+text. Page limits are 1,000 lines and 2,000 characters per line. The scan
+considers up to 256 rendered links per article and 2,048 total. It lists up
+to 100 source rows. Counts of omitted articles, links and rows, up to 12
+examples of limited articles, and unresolved URLs identify partial coverage.
+A partial scan with zero matches still requires inspection. Use `--article`
+to give one article its own scan budget and `--source` to focus the output.
+The focused wording view also observes the editorial excerpt limits.
+
+### Replay a citation comparison elsewhere
+
+Export the existing review receipt for the two revisions, keep both approved
+ZIPs and retain the receipt digest separately. The recipient can reproduce
+the report offline with those artifacts and a copy of the scripts.
+
+```sh
+python scripts/publication.py evidence 5 review.json --against 4
+python scripts/publication_evidence.py citation-impact review.json candidate.zip --baseline baseline.zip --expected-id RECEIPT_SHA256 --source support.txt
+```
+
+A wrong bundle or changed receipt fails verification. If a local frozen tree
+has drifted, use `publication.py recover REV matching.zip` and repeat the
+original comparison. The portable workflow can also run after the authoring
+workspace is lost. Reports with wording excerpts may contain retired public
+material and should be kept with their intended reviewers.
+
+### Review a recovered article's citations
+
+The ordinary `rescue-article` plan includes `citation_impact` for its selected
+archived article. It compares that article's body links with the archive and
+the current frozen site's supporting files, even when a missing asset holds
+the promotion preview. `article_body_manifest` identifies which release
+supplied the article, and the other two manifest digests identify the support
+inventories. A passing build can therefore coexist with a changed supporting
+source. Review the difference and edit the draft if needed. Ordinary
+promotion and release approval remain separate decisions.
+
+Existing frozen revisions, V2 bundles, and paired review receipts work with
+the new comparison. When upgrading from 2.6, stage the authoring sources
+with the new generator version and obtain a fresh rescue plan ID before
+applying a previously planned draft.

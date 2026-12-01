@@ -23,6 +23,7 @@ import correction_compare
 import review_intake
 import release_clearance
 import article_rescue
+import citation_impact
 from editorial_diff import editorial_report
 from publication_bundle import check_location, create_bundle, restore_bundle
 from publication_evidence import FORMAT, change_counts, print_review, write_dossier, write_receipt
@@ -339,6 +340,11 @@ def operate(repo, con, objects, args):
                 'warnings': json.loads(row['warnings']), 'selection': json.loads(row['recipe'])}
     if args.command in ('diff', 'review', 'evidence', 'dossier'):
         return review_pair(con, objects, row, files, args, repo)
+    if args.command == 'citation-impact':
+        baseline = revision(con, args.against)
+        return dict(citation_impact.report(objects / baseline['digest'], checked_files(objects, baseline['digest']),
+                                           objects / digest, files, source=args.source, article=args.article),
+                    revision=row['id'], baseline_revision=baseline['id'])
     if args.command == 'release-review':
         return release_clearance.review(con, row, files)
     if row['id'] != latest['id']:
@@ -445,7 +451,7 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
@@ -476,6 +482,10 @@ def main(argv=None):
                 command.add_argument('--proof', help='exact digest from the correction comparison')
                 command.add_argument('--operator', required=True)
                 command.add_argument('--reason', required=True)
+        elif name == 'citation-impact':
+            command.add_argument('--against', required=True, type=int, help='baseline frozen revision')
+            command.add_argument('--source', help='focus one exact public supporting path and compare its wording')
+            command.add_argument('--article', help='inspect one exact current writing Markdown path')
         elif name == 'rescue-article':
             command.add_argument('archive', type=Path)
             command.add_argument('slug', help='flat writing article slug')
@@ -506,7 +516,7 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
-        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article'):
+        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact'):
             print(json.dumps(result, indent=2, ensure_ascii=True))
         elif args.command == 'review' and not args.json:
             print_review(result)
