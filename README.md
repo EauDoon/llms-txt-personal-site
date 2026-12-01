@@ -73,6 +73,7 @@ For an offline publication with retained previews and operator review, use the
 exact revision, record a decision and export a reproducible ZIP. A recipient can
 verify the ZIP against the reviewed digest and recover the static site offline.
 If only the public ZIPs remain, [rehearse a rollback and audit a local copy](docs/PUBLICATION.md#rehearse-a-rollback-from-two-public-bundles) for old pages left behind after copying.
+To keep newer pages while recovering one withdrawn article, [restore its archived Markdown as a draft](docs/PUBLICATION.md#recover-one-archived-article-as-a-draft).
 Use the [editorial comparison and evidence guide](docs/PUBLICATION.md#compare-the-words-and-share-review-evidence) to review wording changes and replay them on another computer.
 [Return anchored findings](docs/PUBLICATION.md#return-findings-to-the-operator) to the operator for disposition before approval.
 [Verify a textual correction](docs/PUBLICATION.md#verify-the-wording-used-to-close-a-finding) against the frozen revisions or record an attributed editorial judgment.
