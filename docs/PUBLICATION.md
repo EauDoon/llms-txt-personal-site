@@ -460,3 +460,68 @@ commands require only those archives, their expected IDs and the scripts.
 Private review decisions, source drafts and host state require their own
 records. These checks establish the contents of local files. Use the existing live
 checker when you also need to verify what a host serves.
+
+## Recover one archived article as a draft
+
+A previous ZIP may contain a withdrawn article you want to revisit while the
+current site's other updates are still correct. Use `rescue-article` from the
+authoring workspace. It needs the existing current site sources and config,
+an archived ZIP of the same site, and that archive's independently held
+manifest digest. `stage` first to capture the current workspace, including any
+pending public changes. On a version upgrade this also records the new
+generator marker.
+
+```sh
+python scripts/publication.py stage
+python scripts/publication.py rescue-article 4 previous.zip field-notes --digest CURRENT_SHA --archive-id ARCHIVE_SHA
+```
+
+Use the revision and digest printed by `stage`. This example selects only
+`writing/field-notes.md`. The plan verifies the entire archive, checks the
+site origin, and gives SHA-256 digests for the archived Markdown, its parsed
+body and the proposed draft. Quotes and supported metadata, including the
+original dates, carry into the draft. Add `--show-article` to inspect up to
+20 lines and 3,000 characters of archived Markdown. This optional output can
+include wording the current site has withdrawn. The plan ID stays the same.
+Configuration values already filled in
+the published Markdown stay literal. The ZIP cannot reconstruct the author's
+original template placeholders or unpublished source material.
+
+The operator can inspect the promotion preview before installing anything.
+It rebuilds the current inputs, then promotes the article in a separate
+temporary copy through the normal article review, build, artifact audit and
+quality gate. A successful preview lists every public path added, changed or
+removed and the projected candidate manifest. This includes generated HTML,
+feeds, search and indexes. A review hold identifies which check needs
+attention and leaves the draft available to recover and edit. For example, an
+archived reference may point at a supporting file the current site has retired.
+
+```sh
+python scripts/publication.py rescue-article 4 previous.zip field-notes --digest CURRENT_SHA --archive-id ARCHIVE_SHA --apply PLAN_ID
+python scripts/article.py review
+python scripts/publication.py stage
+```
+
+Apply recomputes the preview and requires its exact plan ID. It writes a
+single draft at `template/writing/field-notes.md`. A plain stage keeps it
+outside the public candidate. Applying the same plan to a byte-identical
+draft reports its presence. A different article, an existing HTML companion
+or an inherited promotion for that slug blocks the operation. If the
+revision or source inputs have changed, stage again and inspect a new plan.
+
+Review the recovered claims, dates and supporting links. Fix any reported
+issues in the draft, then promote it when ready. If the draft was edited,
+the resulting candidate can differ from the original projection.
+
+```sh
+python scripts/publication.py stage --promote field-notes
+python scripts/publication.py review 5 --against 4 --path writing/field-notes.md
+python scripts/publication.py decide 5 approve --digest PROMOTED_SHA --reviewer editor --reason "Reviewed the recovered article and its current sources."
+python scripts/publication.py bundle 5 reviewed-site.zip
+```
+
+The operation accepts one portable, lowercase slug directly under `writing/`.
+Archived Markdown containing an active configuration placeholder is refused. Related assets and handcrafted HTML need separate
+review. The current generator produces the new article companion. The ordinary
+release gate still requires the actual promoted revision to be approved. The
+existing format for public ZIPs and the private history schema remain compatible.
