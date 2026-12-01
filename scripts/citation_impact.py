@@ -56,6 +56,24 @@ def public_target(link, site, article):
         return 'unresolved', None
 
 
+def scan_article(directory, record, site, remaining_links):
+    """Render one verified Markdown source and classify its direct links in the supplied public origin."""
+    lines = frozen_lines(directory, record, False)
+    _, body = parse_front_matter('\n'.join(lines))
+    links = BodyLinks(min(MAX_LINKS_PER_ARTICLE, remaining_links))
+    links.feed(md_to_html(body))
+    links.close()
+    targets = set()
+    counts = {'external': 0, 'query': 0, 'self': 0, 'unresolved': 0, 'links_omitted': links.omitted}
+    for link in links.links:
+        kind, path = public_target(link, site, record['path'])
+        if kind == 'local':
+            targets.add(path)
+        else:
+            counts[kind] += 1
+    return targets, counts, len(links.links)
+
+
 def resolved_member(files, path):
     if path in files:
         return path
@@ -110,25 +128,18 @@ def report(before_dir, before, after_dir, after, *, source=None, article=None, b
             continue
         read += size
         try:
-            lines = frozen_lines(body_dir, bodies[name], False)
+            targets, counts, used_links = scan_article(body_dir, bodies[name], site, MAX_LINKS - seen)
         except ExcerptLimit as exc:
             limited(name, str(exc))
             continue
-        _, body = parse_front_matter('\n'.join(lines))
-        links = BodyLinks(min(MAX_LINKS_PER_ARTICLE, MAX_LINKS - seen))
-        links.feed(md_to_html(body))
-        links.close()
         coverage['articles_scanned'] += 1
-        coverage['links_omitted'] += links.omitted
-        if links.omitted:
+        for key, count in counts.items():
+            coverage[key] += count
+        if counts['links_omitted']:
             limited(name, 'rendered link limit')
-        seen += len(links.links)
-        for link in links.links:
-            kind, path = public_target(link, site, name)
-            if kind != 'local':
-                coverage[kind] += 1
-            else:
-                cited.setdefault(path, set()).add(name)
+        seen += used_links
+        for path in targets:
+            cited.setdefault(path, set()).add(name)
     for name in names[MAX_ARTICLES:MAX_ARTICLES + 12]:
         limited(name, 'article count limit')
     coverage['articles_omitted'] = len(names) - coverage['articles_scanned']
