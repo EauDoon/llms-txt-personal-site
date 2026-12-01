@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unicodedata
 
+import citation_impact
 from console_output import configure, dump_json
 from editorial_diff import editorial_report
 from publication_bundle import check_location, restore_bundle, verify_bundle
@@ -211,6 +212,12 @@ def from_bundles(args):
         def records(directory, hashes):
             return {name: {'path': name, 'bytes': (directory / name).stat().st_size, 'sha256': digest}
                     for name, digest in hashes.items()}
+        if args.command == 'citation-impact':
+            if base_dir is None:
+                raise ValueError('citation impact requires a real baseline revision')
+            return dict(citation_impact.report(base_dir, records(base_dir, before), after_dir, records(after_dir, after),
+                                               source=args.source, article=args.article),
+                        revision=r['candidate']['revision'], baseline_revision=r['baseline']['revision'])
         return {'revision': r['candidate']['revision'], 'base': r['baseline']['revision'] if r['baseline'] else 0,
                 'changes': counts, 'gate': {'before': r['baseline']['warning_count'] if r['baseline'] else 0,
                                            'after': r['candidate']['warning_count'], 'changed': r['gate_warnings_changed']},
@@ -223,12 +230,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version='%(prog)s ' + __version__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('verify', 'review'):
+    for name in ('verify', 'review', 'citation-impact'):
         cmd = sub.add_parser(name)
         cmd.add_argument('receipt', type=Path)
         cmd.add_argument('bundle', type=Path)
         cmd.add_argument('--expected-id', required=True, help='separately retained receipt SHA-256')
         cmd.add_argument('--baseline', type=Path, help='ZIP for the baseline revision')
+        if name == 'citation-impact':
+            cmd.add_argument('--source', help='focus one exact public supporting path')
+            cmd.add_argument('--article', help='inspect one exact current writing Markdown path')
         if name == 'review':
             cmd.add_argument('--path', help='show one exact public path')
             cmd.add_argument('--json', action='store_true')
@@ -247,6 +257,8 @@ def main(argv=None):
         report = from_bundles(args)
         if args.command == 'review' and not args.json:
             print_review(report)
+        elif args.command == 'citation-impact':
+            print(json.dumps(report, indent=2, ensure_ascii=True))
         else:
             dump_json(report)
     except (ValueError, OSError) as exc:

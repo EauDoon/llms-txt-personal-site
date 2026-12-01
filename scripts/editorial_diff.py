@@ -149,7 +149,7 @@ def _word_edits(group, before, after):
     return edits
 
 
-def _hunks(before, after):
+def wording_hunks(before, after):
     matcher = difflib.SequenceMatcher(None, before, after)
     hunks = []
     used = 0
@@ -221,7 +221,7 @@ def editorial_report(base_dir, base_files, after_dir, after_files, path=None):
                 try:
                     old = frozen_lines(base_dir, before, kind == 'html-text')
                     new = frozen_lines(after_dir, after, kind == 'html-text')
-                    entry['hunks'], clipped = _hunks(old, new)
+                    entry['hunks'], clipped = wording_hunks(old, new)
                     if clipped:
                         entry['omission'] = 'Excerpt limit reached; inspect the frozen preview for all wording'
                     elif not entry['hunks']:
