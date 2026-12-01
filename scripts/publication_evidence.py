@@ -242,12 +242,26 @@ def main(argv=None):
         if name == 'review':
             cmd.add_argument('--path', help='show one exact public path')
             cmd.add_argument('--json', action='store_true')
+    release = sub.add_parser('citation-release', help='inspect a sealed case against two independent public ZIPs')
+    release.add_argument('receipt', type=Path)
+    release.add_argument('bundle', type=Path, help='closing publication ZIP')
+    release.add_argument('--baseline', required=True, type=Path, help='case baseline publication ZIP')
+    release.add_argument('--expected-id', required=True, help='separately retained receipt SHA-256')
+    release.add_argument('--require-cited', action='store_true',
+                         help='require all retained articles to cite the available closing source')
+    release.add_argument('--restore', type=Path, help='install the verified closing site in a new directory')
     read = sub.add_parser('read', help='read a review-only dossier without the publication ZIPs')
     read.add_argument('receipt', type=Path)
     read.add_argument('--expected-id', required=True)
     read.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'citation-release':
+            from citation_release import verify_receipt
+            report = verify_receipt(args.receipt, args.bundle, args.expected_id, args.baseline, args.restore,
+                                    require_cited=args.require_cited)
+            print(json.dumps(report, indent=2, ensure_ascii=True))
+            return 0
         if args.command == 'read':
             document = read_dossier(args)
             if document is not None:
@@ -262,7 +276,7 @@ def main(argv=None):
         else:
             dump_json(report)
     except (ValueError, OSError) as exc:
-        print('Evidence check failed: %s' % exc, file=sys.stderr)
+        print('Evidence check failed: %s' % display(str(exc)), file=sys.stderr)
         return 1
     return 0
 

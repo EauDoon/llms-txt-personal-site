@@ -144,3 +144,31 @@ def require_ready(con, row, files, site):
         if case_status['pending']:
             raise ValueError('citation case %s has %d unresolved article(s); inspect citation-work %d' %
                              (case['id'], case_status['pending'], row['id']))
+
+
+def release_payload(con, row, identifier, files, site):
+    """Project the sealed case onto an explicit allowlist of reproducible public fields."""
+    case = lookup(con, identifier)
+    if case['sealed_by'] is None:
+        raise ValueError('citation case is still open; finish the review and approve the release')
+    closed = con.execute('SELECT revision FROM decisions WHERE id=? AND decision=?',
+                         (case['sealed_by'], 'approve')).fetchone()
+    if closed is None or closed['revision'] != row['id']:
+        raise ValueError('supply the exact revision that sealed this citation case')
+    latest_decision = con.execute('SELECT decision FROM decisions WHERE revision=? ORDER BY id DESC LIMIT 1',
+                                  (row['id'],)).fetchone()
+    if latest_decision['decision'] != 'approve':
+        raise ValueError('the closing revision now has a request for changes')
+    detail = status(con, case, row, files, site, all_events=True)
+    if detail['pending']:
+        raise ValueError('stored case dispositions do not match the sealed release')
+    plan = detail['plan']
+    items = []
+    for item in detail['items']:
+        evidence = item['evidence']
+        items.append({'article': item['article'], 'disposition': item['state'],
+                      'article_sha256': evidence['article_sha256'], 'companion_sha256': evidence['companion_sha256'],
+                      'source_member': evidence['source_member'], 'source_sha256': evidence['source_sha256']})
+    return {'format': 'site-citation-release/1', 'case_id': identifier, 'baseline_manifest': plan['baseline_manifest'],
+            'issued_manifest': plan['issued_manifest'], 'release_manifest': row['digest'], 'site': site,
+            'source': plan['source'], 'items': sorted(items, key=lambda item: item['article'])}

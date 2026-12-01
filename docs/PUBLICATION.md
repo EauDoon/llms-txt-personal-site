@@ -685,3 +685,69 @@ private backup. Per-record SHA-256 receipts detect inconsistent stored data;
 they do not authenticate identity or protect against someone rewriting the
 entire local database. Public ZIPs and portable citation-impact receipts
 contain no case history.
+
+## Hand a sealed citation case to a release custodian
+
+After exporting a release, an editor can give a custodian a record of one
+sealed case without copying the private workspace. Retain the ZIP from the
+case's baseline and the ZIP from its closing approval. In this example
+revision 4 sealed the case. Use its exact revision even if the authoring
+workspace has moved on.
+
+```sh
+python scripts/publication.py citation-release 4 CASE_ID release.zip case.json --baseline baseline.zip
+```
+
+The command checks the enrolled items and private decision receipts, then
+checks the public archives before writing a new file. An open case, a
+mismatched release, or a later request for changes on the closing revision
+prevents issuance. Each enrolled writing path and the supporting route must
+be present in at least one supplied release. If they existed only in an
+intermediate revision, keep the case private. The receipt carries the
+accepted or withdrawn outcome, public paths and file hashes. Operator names,
+rationales, article bodies and draft content stay in the authoring workspace.
+
+Give the custodian the two ZIPs and receipt. Give them the printed
+`receipt_sha256` over a separately trusted channel. From a copy of the
+scripts they can inspect the case offline and, if satisfied, restore the
+verified closing release into a fresh directory.
+
+```sh
+python scripts/publication_evidence.py citation-release case.json release.zip --baseline baseline.zip --expected-id RECEIPT_SHA
+python scripts/publication_evidence.py citation-release case.json release.zip --baseline baseline.zip --expected-id RECEIPT_SHA --restore reviewed-site
+```
+
+For each article, compare the recorded disposition with the observed
+baseline and closing Markdown citations. An accepted article may have
+removed the citation after editorial review. `observed` identifies a
+rendered static link or embedded image. `not-observed` requires a complete
+scan of that article's Markdown. The verifier hashes the actual HTML companion
+and observes citations by rendering the public Markdown with the site tools.
+`incomplete` covers an HTML-only article or a scan limit. The baseline reports
+`absent` if neither article path existed there. A closing `withdrawn` means
+both the Markdown and HTML paths are absent.
+Read the coverage flag even when a link is observed. The report includes
+the actual article, companion and resolved source hashes from each ZIP.
+Only a successful verification installs the closing release. A wrong ZIP
+or pin can be replaced and the command retried with the same fresh path.
+Installation requires a filesystem that supports atomic directory rename
+without overwriting an existing destination. Inspection works independently
+of this filesystem capability.
+
+If delivery requires continued citation of the source, add `--require-cited`
+to either recipient command. This policy requires a present closing
+source, at least one accepted article, and an observed static reference to
+that source in every accepted article. Confirmed withdrawals are allowed.
+An otherwise valid release that rewrote its articles to remove the citation
+can therefore be inspected and declined by the custodian before installation.
+
+The detached checks establish the exact bytes in the two supplied archives.
+Case enrollment, recorded dispositions and editorial acceptance are
+statements from the issuer. A SHA-256 pin protects the receipt in transit.
+Trust in the issuer and the authenticity of the pin come from its delivery
+channel. The receipt covers its listed articles at the named release.
+Later decisions and the state of a live site require separate evidence.
+
+Workspaces, V2 publication ZIPs and sealed cases created with 2.8 can be
+used directly. The custodian needs the two ZIPs, the receipt, its separate
+pin and these scripts. A public receipt cannot rebuild private case history.
