@@ -44,6 +44,22 @@ def article_metadata(source):
     return dict(meta, status=status), body
 
 
+def article_status(source, status):
+    """Set the source status without reserializing its Markdown body."""
+    leading = re.match(r'\s*<!--(.*?)-->', source, re.DOTALL)
+    if leading:
+        meta = leading[1]
+        status_field = re.compile(r'(?im)^[^\S\n]*status[^\S\n]*:[^\n]*$')
+        if status_field.search(meta):
+            meta = status_field.sub('status: ' + status, meta, count=1)
+        else:
+            meta = '\nstatus: ' + status + '\n' + meta
+        source = source[:leading.start(1)] + meta + source[leading.end(1):]
+    else:
+        source = '<!--\nstatus: ' + status + '\n-->\n' + source
+    return source
+
+
 def validate_article_dates(meta, fallback):
     if meta.get('updated'):
         updated = validate_last_updated(meta['updated'], 'article updated date')

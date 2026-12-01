@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 
 PROJECT = "llms-txt-personal-site"
-__version__ = "2.5.0"
+__version__ = "2.6.0"
 
 CHANGELOG = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
 # SemVer 2.0.0, from semver.org.
