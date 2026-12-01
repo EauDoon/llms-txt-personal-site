@@ -4,6 +4,13 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-01
+
+### Added
+
+- Recover one article from a pinned public ZIP as a local draft. Preview its impact against the current revision using the real build and quality checks, then apply the reviewed plan without changing source files for unrelated pages.
+- A recovery that needs editorial repair can remain a draft. Existing source and HTML companions are protected. Explicit promotion, operator approval and ZIP export use the ordinary publication workflow.
+
 ## [2.5.0] - 2026-12-01
 
 ### Added
@@ -167,6 +174,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.6.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#recover-one-archived-article-as-a-draft
 [2.5.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#rehearse-a-rollback-from-two-public-bundles
 [2.4.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#clear-a-changed-page-for-release
 [2.3.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#verify-the-wording-used-to-close-a-finding

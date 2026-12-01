@@ -22,10 +22,11 @@ from console_output import configure, dump_json
 import correction_compare
 import review_intake
 import release_clearance
+import article_rescue
 from editorial_diff import editorial_report
 from publication_bundle import check_location, create_bundle, restore_bundle
 from publication_evidence import FORMAT, change_counts, print_review, write_dossier, write_receipt
-from publishing import article_metadata, review_articles
+from publishing import article_metadata, article_status, review_articles
 from review_build import snapshot, validate_candidate
 from version import __version__
 
@@ -96,22 +97,12 @@ def set_status(path, status):
         raise ValueError('selected article missing: writing/' + path.name)
     source = path.read_bytes().decode('utf-8-sig')
     article_metadata(source)  # Reject malformed original metadata before editing.
-    leading = re.match(r'\s*<!--(.*?)-->', source, re.DOTALL)
-    if leading:
-        meta = leading[1]
-        status_field = re.compile(r'(?im)^[^\S\n]*status[^\S\n]*:[^\n]*$')
-        if status_field.search(meta):
-            meta = status_field.sub('status: ' + status, meta, count=1)
-        else:
-            meta = '\nstatus: ' + status + '\n' + meta
-        source = source[:leading.start(1)] + meta + source[leading.end(1):]
-    else:
-        source = '<!--\nstatus: ' + status + '\n-->\n' + source
+    source = article_status(source, status)
     with path.open('w', encoding='utf-8', newline='') as stream:
         stream.write(source)
 
 
-def build_selection(repo, recipe, work, cfg):
+def build_selection(repo, recipe, work, cfg, *, recovered=None):
     template = work / 'template'
     template.mkdir()
     used = 0
@@ -126,6 +117,16 @@ def build_selection(repo, recipe, work, cfg):
         if len(data) > MAX_FILE_BYTES or used > MAX_TOTAL_BYTES:
             raise ValueError('source changed beyond the build budget')
         target.write_bytes(data)
+    if recovered is not None:
+        name, data = recovered
+        target = template / name
+        if name in authored_paths:
+            if target.read_bytes() != data:
+                raise ValueError('destination changed during recovery preview')
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            authored_paths.add(name)
     for slug, status in recipe.items():
         source_name = 'writing/' + slug + '.md'
         if source_name not in authored_paths:
@@ -342,6 +343,8 @@ def operate(repo, con, objects, args):
         return release_clearance.review(con, row, files)
     if row['id'] != latest['id']:
         raise ValueError('revision superseded; review the current candidate')
+    if args.command == 'rescue-article':
+        return article_rescue.rescue(repo, row, objects, files, args, build_selection)
     report = release_clearance.review(con, row, files)
     if args.command == 'clear-release':
         return release_clearance.record(con, args, report, inspect)
@@ -442,7 +445,7 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
@@ -473,6 +476,13 @@ def main(argv=None):
                 command.add_argument('--proof', help='exact digest from the correction comparison')
                 command.add_argument('--operator', required=True)
                 command.add_argument('--reason', required=True)
+        elif name == 'rescue-article':
+            command.add_argument('archive', type=Path)
+            command.add_argument('slug', help='flat writing article slug')
+            command.add_argument('--digest', required=True, help='current revision manifest SHA-256')
+            command.add_argument('--archive-id', required=True, help='independently retained archive manifest SHA-256')
+            command.add_argument('--show-article', action='store_true', help='show a bounded excerpt of the archived body')
+            command.add_argument('--apply', metavar='PLAN_ID', help='install just the reviewed draft')
         elif name == 'clear-release':
             command.add_argument('finding', type=int)
             command.add_argument('mode', choices=('revalidate', 'exception'))
@@ -496,14 +506,15 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
-        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release'):
+        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article'):
             print(json.dumps(result, indent=2, ensure_ascii=True))
         elif args.command == 'review' and not args.json:
             print_review(result)
         else:
             dump_json(result)
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
-        print('Publication failed: %s' % exc, file=sys.stderr)
+        detail = json.dumps(str(exc), ensure_ascii=True) if args.command == 'rescue-article' else str(exc)
+        print('Publication failed: %s' % detail, file=sys.stderr)
         return 1
     return 0
 
