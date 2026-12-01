@@ -24,6 +24,7 @@ import review_intake
 import release_clearance
 import article_rescue
 import citation_impact
+import citation_case
 from editorial_diff import editorial_report
 from publication_bundle import check_location, create_bundle, restore_bundle
 from publication_evidence import FORMAT, change_counts, print_review, write_dossier, write_receipt
@@ -68,7 +69,7 @@ def session(repo):
     with contextlib.closing(sqlite3.connect(db, timeout=30)) as con:
         con.row_factory = sqlite3.Row
         con.execute('PRAGMA foreign_keys=ON')
-        con.executescript(SCHEMA + review_intake.SCHEMA + release_clearance.SCHEMA)
+        con.executescript(SCHEMA + review_intake.SCHEMA + release_clearance.SCHEMA + citation_case.SCHEMA)
         with con:
             con.execute('BEGIN IMMEDIATE')
             yield con, objects
@@ -340,15 +341,66 @@ def operate(repo, con, objects, args):
                 'warnings': json.loads(row['warnings']), 'selection': json.loads(row['recipe'])}
     if args.command in ('diff', 'review', 'evidence', 'dossier'):
         return review_pair(con, objects, row, files, args, repo)
-    if args.command == 'citation-impact':
+    if args.command in ('citation-impact', 'citation-case'):
         baseline = revision(con, args.against)
-        return dict(citation_impact.report(objects / baseline['digest'], checked_files(objects, baseline['digest']),
-                                           objects / digest, files, source=args.source, article=args.article),
-                    revision=row['id'], baseline_revision=baseline['id'])
+        if args.command == 'citation-case' and (row['id'] != latest['id'] or baseline['id'] >= row['id']):
+            raise ValueError('a citation case needs the current candidate and an earlier baseline')
+        impact = citation_impact.report(objects / baseline['digest'], checked_files(objects, baseline['digest']),
+                                        objects / digest, files, source=args.source, article=args.article)
+        if args.command == 'citation-impact':
+            return dict(impact, revision=row['id'], baseline_revision=baseline['id'])
+        plan, identifier = citation_case.plan_case(row, baseline, impact, files, args)
+        return citation_case.open_case(con, plan, identifier, args.open)
     if args.command == 'release-review':
         return release_clearance.review(con, row, files)
-    if row['id'] != latest['id']:
+    historical_case = args.command == 'citation-work' and args.case_id
+    if row['id'] != latest['id'] and not historical_case:
         raise ValueError('revision superseded; review the current candidate')
+
+    def site_for(record):
+        return json.loads((objects / record['digest'] / 'content-manifest.json').read_bytes())['site']
+
+    if args.command == 'citation-work':
+        if args.case_id:
+            case = citation_case.lookup(con, args.case_id)
+            closed = None
+            if case['sealed_by']:
+                closed = con.execute('SELECT id, revision, reviewer, reason, created FROM decisions WHERE id=? AND decision=?',
+                                     (case['sealed_by'], 'approve')).fetchone()
+                if closed is None:
+                    raise ValueError('citation case closing approval is missing')
+                if row['id'] not in (latest['id'], closed['revision']):
+                    raise ValueError('inspect the sealed revision or the current revision')
+                row = revision(con, closed['revision'])
+                files = checked_files(objects, row['digest'])
+            elif row['id'] != latest['id']:
+                raise ValueError('inspect the current revision for an active citation case')
+            detail = citation_case.status(con, case, row, files, site_for(row), all_events=True)
+            detail['closing_approval'] = dict(closed) if closed else None
+            if args.article:
+                item = next((i for i in detail['items'] if i['article'] == args.article), None)
+                if item is None:
+                    raise ValueError('article was not enrolled in this case')
+                plan = detail['plan']
+                _, baseline_files, baseline_dir = inspect(plan['baseline_revision'])
+                _, issued_files, issued_dir = inspect(plan['issued_revision'])
+                directory = objects / row['digest']
+                source = item['evidence']['source_member']
+                detail.update(items=[item], article_focus=args.article,
+                              supporting_wording=citation_impact.wording(
+                                  baseline_dir, baseline_files.get(plan['before_member']), directory,
+                                  files.get(source), source or plan['before_member'] or plan['source']),
+                              article_wording=citation_impact.wording(
+                                  issued_dir, issued_files[args.article], directory, files.get(args.article), args.article))
+            return detail
+        if args.article:
+            raise ValueError('--article requires a case ID')
+        cases = [citation_case.status(con, case, row, files, site_for(row)) for case in citation_case.active_cases(con)]
+        sealed = con.execute('SELECT c.id, d.revision FROM citation_cases c JOIN decisions d ON c.sealed_by=d.id '
+                             'ORDER BY d.id, c.id')
+        return {'revision': row['id'], 'active': cases, 'sealed': [dict(r) for r in sealed]}
+    if args.command == 'citation-decide':
+        return citation_case.decide(con, args, row, files, site_for(row))
     if args.command == 'rescue-article':
         return article_rescue.rescue(repo, row, objects, files, args, build_selection)
     report = release_clearance.review(con, row, files)
@@ -361,10 +413,13 @@ def operate(repo, con, objects, args):
         if args.decision == 'approve':
             review_intake.require_dispositions(con)
             release_clearance.require_clearances(report)
+            citation_case.require_ready(con, row, files, site_for(row))
         reviewer = one_line(args.reviewer, 'reviewer', 120)
         reason = one_line(args.reason, 'reason', 1000)
-        con.execute('INSERT INTO decisions(revision, decision, reviewer, reason) VALUES (?, ?, ?, ?)',
-                    (row['id'], args.decision, reviewer, reason))
+        decision = con.execute('INSERT INTO decisions(revision, decision, reviewer, reason) VALUES (?, ?, ?, ?)',
+                               (row['id'], args.decision, reviewer, reason))
+        if args.decision == 'approve':
+            con.execute('UPDATE citation_cases SET sealed_by=? WHERE sealed_by IS NULL', (decision.lastrowid,))
         return {'revision': row['id'], 'digest': digest, 'decision': args.decision,
                 **summary}
     decisions = decision_history(con, row['id'])
@@ -372,6 +427,8 @@ def operate(repo, con, objects, args):
         raise ValueError('the current candidate requires operator approval')
     review_intake.require_dispositions(con)
     release_clearance.require_clearances(report, exporting=True)
+    if citation_case.active_cases(con):
+        raise ValueError('citation case is open; complete its items and record a fresh operator approval')
     target = safe_output(repo, args.output)
     with tempfile.TemporaryDirectory(dir=objects.parent, prefix='recheck-') as tmp:
         output, observed, warnings = build_selection(repo, json.loads(row['recipe']), Path(tmp), load_config())
@@ -451,7 +508,7 @@ def main(argv=None):
     for option in ('promote', 'withdraw', 'reset'):
         staging.add_argument('--' + option, action='append', default=[], metavar='SLUG')
     commands.add_parser('history', help='show revisions and operator decisions')
-    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact'):
+    for name in ('preview', 'serve', 'diff', 'review', 'evidence', 'dossier', 'recover', 'decide', 'bundle', 'ingest', 'feedback', 'resolve', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact', 'citation-case', 'citation-work', 'citation-decide'):
         command = commands.add_parser(name)
         command.add_argument('revision', type=int)
         if name == 'serve':
@@ -482,9 +539,21 @@ def main(argv=None):
                 command.add_argument('--proof', help='exact digest from the correction comparison')
                 command.add_argument('--operator', required=True)
                 command.add_argument('--reason', required=True)
-        elif name == 'citation-impact':
+        elif name == 'citation-work':
+            command.add_argument('--case', dest='case_id', help='inspect decisions and current or sealed evidence')
+            command.add_argument('--article', help='focus an enrolled article and compare its source and article wording')
+        elif name == 'citation-decide':
+            command.add_argument('case_id')
+            command.add_argument('article')
+            command.add_argument('disposition', choices=('accept', 'request-changes', 'confirm-withdrawal'))
+            command.add_argument('--expected', required=True, help='item review token from citation-work')
+            command.add_argument('--operator', required=True)
+            command.add_argument('--reason', required=True)
+        elif name in ('citation-impact', 'citation-case'):
+            if name == 'citation-case':
+                command.add_argument('--open', metavar='CASE_ID', help='open the case printed by the preview')
             command.add_argument('--against', required=True, type=int, help='baseline frozen revision')
-            command.add_argument('--source', help='focus one exact public supporting path and compare its wording')
+            command.add_argument('--source', required=name == 'citation-case', help='exact public supporting path')
             command.add_argument('--article', help='inspect one exact current writing Markdown path')
         elif name == 'rescue-article':
             command.add_argument('archive', type=Path)
@@ -516,7 +585,7 @@ def main(argv=None):
             result = operate(repo, con, objects, args)
         if args.command == 'serve':
             serve_preview(*result, args.port)
-        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact'):
+        elif args.command in ('feedback', 'correction', 'release-review', 'clear-release', 'rescue-article', 'citation-impact', 'citation-case', 'citation-work', 'citation-decide'):
             print(json.dumps(result, indent=2, ensure_ascii=True))
         elif args.command == 'review' and not args.json:
             print_review(result)

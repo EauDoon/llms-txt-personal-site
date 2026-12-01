@@ -4,6 +4,13 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-01
+
+### Added
+
+- Open a private review case for an observed source change and record a separate decision on each enrolled article. The workbench pins the evidence, retains requests for changes and detects later edits to an article or its support.
+- Release approval seals ready cases. Open cases hold new ZIP exports, including those with an earlier approval. A sealed case preserves the item history, evaluated revision and closing approval.
+
 ## [2.7.0] - 2026-12-01
 
 ### Added
@@ -181,6 +188,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.8.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#act-on-a-citation-change
 [2.7.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#review-articles-that-cite-changed-sources
 [2.6.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#recover-one-archived-article-as-a-draft
 [2.5.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#rehearse-a-rollback-from-two-public-bundles
