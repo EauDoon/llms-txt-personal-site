@@ -149,8 +149,51 @@ def _install(staged, target):
         raise OSError(code, os.strerror(code), target)
 
 
+def _inspect_case(payload, site, base_dir, before, release_dir, after, require_cited):
+    source = payload['source']
+    old_source, new_source = _source(before, source), _source(after, source)
+    if old_source['member'] is None and new_source['member'] is None:
+        raise ValueError('cited source is absent from both verified public archives')
+    pairs = []
+    for item in payload['items']:
+        name = item['article']
+        old, new = _page(before, name), _page(after, name)
+        if not any(old.values()) and not any(new.values()):
+            raise ValueError('enrolled article is absent from both verified public archives')
+        if any(item[k] != v for k, v in new.items()):
+            raise ValueError('article or companion digest differs from the closing ZIP')
+        if item['source_member'] != new_source['member'] or item['source_sha256'] != new_source['sha256']:
+            raise ValueError('source member or digest differs from the closing ZIP')
+        pairs.append((item, old, new))
+    rows = []
+    # Each independently verified archive gets its own rendering allowance.
+    # An incomplete baseline cannot consume the closing release's allowance.
+    base_budget = {'bytes': MAX_READ_BYTES, 'links': citation_impact.MAX_LINKS}
+    release_budget = base_budget.copy()
+    for item, old, new in pairs:
+        name = item['article']
+        rows.append({'article': name, 'disposition': item['disposition'],
+                     'baseline': _observation(name, old_source['member'] or source, site, base_dir, before,
+                                              old, base_budget, closing=False),
+                     'closing': _observation(name, new_source['member'] or source, site, release_dir, after,
+                                             new, release_budget, closing=True)})
+    if require_cited:
+        accepted = [row for row in rows if row['disposition'] == 'accept']
+        if (not accepted or new_source['member'] is None
+                or any(row['closing']['status'] != 'observed' for row in accepted)):
+            raise ValueError('require-cited needs present support and an observed closing link in every accepted article')
+    return {'format': 'site-citation-release-verification/1', 'case_id': payload['case_id'],
+              'site': site, 'source': source, 'baseline_manifest': payload['baseline_manifest'],
+              'issued_manifest': payload['issued_manifest'], 'release_manifest': payload['release_manifest'],
+              'baseline_source': old_source, 'closing_source': new_source, 'items': rows, 'require_cited': require_cited,
+              'issuer_claims': ['case_id', 'issued_manifest', 'enrollment', 'dispositions'],
+              'verified': ['baseline and closing ZIP inventories', 'site origin', 'closing item hashes and withdrawal',
+                           'reported static link observations'],
+              'restored': None}
+
+
 def inspect_archives(payload, baseline, bundle, destination=None, *, require_cited=False):
-    """Prove closing member hashes and recompute the observed links without any private workspace."""
+    """Prove closing hashes and observations, then optionally install the verified tree."""
     _validate(payload)
     site = origin(payload['site'])
     target = check_location(destination) if destination is not None else None
@@ -160,51 +203,61 @@ def inspect_archives(payload, baseline, bundle, destination=None, *, require_cit
         base_dir, release_dir = Path(tmp) / 'baseline', Path(tmp) / 'release'
         before = _archive(baseline, payload['baseline_manifest'], site, base_dir)
         after = _archive(bundle, payload['release_manifest'], site, release_dir)
-        source = payload['source']
-        old_source, new_source = _source(before, source), _source(after, source)
-        if old_source['member'] is None and new_source['member'] is None:
-            raise ValueError('cited source is absent from both verified public archives')
-        pairs = []
-        for item in payload['items']:
-            name = item['article']
-            old, new = _page(before, name), _page(after, name)
-            if not any(old.values()) and not any(new.values()):
-                raise ValueError('enrolled article is absent from both verified public archives')
-            if any(item[k] != v for k, v in new.items()):
-                raise ValueError('article or companion digest differs from the closing ZIP')
-            if item['source_member'] != new_source['member'] or item['source_sha256'] != new_source['sha256']:
-                raise ValueError('source member or digest differs from the closing ZIP')
-            pairs.append((item, old, new))
-        rows = []
-        # Each independently verified archive gets its own rendering allowance.
-        # An incomplete baseline cannot consume the closing release's allowance.
-        base_budget = {'bytes': MAX_READ_BYTES, 'links': citation_impact.MAX_LINKS}
-        release_budget = base_budget.copy()
-        for item, old, new in pairs:
-            name = item['article']
-            rows.append({'article': name, 'disposition': item['disposition'],
-                         'baseline': _observation(name, old_source['member'] or source, site, base_dir, before,
-                                                  old, base_budget, closing=False),
-                         'closing': _observation(name, new_source['member'] or source, site, release_dir, after,
-                                                 new, release_budget, closing=True)})
-        if require_cited:
-            accepted = [row for row in rows if row['disposition'] == 'accept']
-            if (not accepted or new_source['member'] is None
-                    or any(row['closing']['status'] != 'observed' for row in accepted)):
-                raise ValueError('require-cited needs present support and an observed closing link in every accepted article')
-        result = {'format': 'site-citation-release-verification/1', 'case_id': payload['case_id'],
-                  'site': site, 'source': source, 'baseline_manifest': payload['baseline_manifest'],
-                  'issued_manifest': payload['issued_manifest'], 'release_manifest': payload['release_manifest'],
-                  'baseline_source': old_source, 'closing_source': new_source, 'items': rows, 'require_cited': require_cited,
-                  'issuer_claims': ['case_id', 'issued_manifest', 'enrollment', 'dispositions'],
-                  'verified': ['baseline and closing ZIP inventories', 'site origin', 'closing item hashes and withdrawal',
-                               'reported static link observations'],
-                  'restored': str(target) if target else None}
+        result = _inspect_case(payload, site, base_dir, before, release_dir, after, require_cited)
         if target is not None:
-            if os.path.lexists(target):
-                raise FileExistsError(target)
             _install(release_dir, target)
+            result['restored'] = str(target)
         return result
+
+
+def verify_delivery(checklist, pin, bundle, inputs, destination=None):
+    """Check every required case before installing one closing ZIP."""
+    order = load_pinned(checklist, pin, 16 * 1024)
+    if (type(order) is not dict or set(order) != {'format', 'release_manifest', 'cases'}
+            or order['format'] != 'site-citation-delivery/1' or not _digest(order['release_manifest'])
+            or type(order['cases']) is not list or not 1 <= len(order['cases']) <= 8):
+        raise ValueError('invalid citation delivery checklist (one to eight cases)')
+    policies = {}
+    for row in order['cases']:
+        if (type(row) is not dict or set(row) != {'receipt_sha256', 'require_cited'}
+                or not _digest(row['receipt_sha256']) or type(row['require_cited']) is not bool
+                or row['receipt_sha256'] in policies):
+            raise ValueError('expected distinct receipt pins with explicit citation policies')
+        policies[row['receipt_sha256']] = row['require_cited']
+    if len(inputs) != len(policies) or {entry[0] for entry in inputs} != set(policies):
+        raise ValueError('supply each required receipt and baseline exactly once')
+    cases = {}
+    identifiers = set()
+    for expected, receipt, baseline in inputs:
+        payload = _validate(load_pinned(Path(receipt), expected, MAX_RECEIPT))
+        if payload['release_manifest'] != order['release_manifest'] or payload['case_id'] in identifiers:
+            raise ValueError('required receipts must cover distinct cases at the same closing release')
+        identifiers.add(payload['case_id'])
+        cases[expected] = (payload, baseline)
+    target = check_location(destination) if destination is not None else None
+    if target is not None and os.path.lexists(target):
+        raise FileExistsError(target)
+    with tempfile.TemporaryDirectory(prefix='.citation-delivery-', dir=target.parent if target else None) as tmp:
+        release_dir = Path(tmp) / 'release'
+        first = cases[next(iter(policies))][0]
+        site = origin(first['site'])
+        after = _archive(bundle, order['release_manifest'], site, release_dir)
+        reports = []
+        for expected, strict in policies.items():
+            payload, baseline = cases[expected]
+            if origin(payload['site']) != site:
+                raise ValueError('receipt origin differs from closing site')
+            # Keep only one baseline on disk while the verified closing tree is held for installation.
+            with tempfile.TemporaryDirectory(dir=tmp) as scratch:
+                base_dir = Path(scratch) / 'baseline'
+                before = _archive(baseline, payload['baseline_manifest'], site, base_dir)
+                report = _inspect_case(payload, site, base_dir, before, release_dir, after, strict)
+                reports.append(dict(report, receipt_sha256=expected))
+        if target is not None:
+            _install(release_dir, target)
+        return {'format': 'site-citation-delivery-verification/1', 'checklist_sha256': pin,
+                'release_manifest': order['release_manifest'], 'cases': reports,
+                'restored': str(target) if target else None}
 
 
 def verify_receipt(receipt, bundle, expected_id, baseline, destination=None, *, require_cited=False):
