@@ -751,3 +751,24 @@ Later decisions and the state of a live site require separate evidence.
 Workspaces, V2 publication ZIPs and sealed cases created with 2.8 can be
 used directly. The custodian needs the two ZIPs, the receipt, its separate
 pin and these scripts. A public receipt cannot rebuild private case history.
+
+### Require several citation cases for a single release
+
+The custodian can install the closing ZIP only after every case on an independently accepted checklist passes. Save a JSON file with this shape and replace the placeholders with the exact retained SHA-256 values.
+
+```json
+{"format":"site-citation-delivery/1","release_manifest":"CLOSING_MANIFEST","cases":[
+  {"receipt_sha256":"FIRST_RECEIPT_PIN","require_cited":true},
+  {"receipt_sha256":"SECOND_RECEIPT_PIN","require_cited":false}
+]}
+```
+
+Retain the SHA-256 of those checklist bytes. Supply each receipt pin, receipt file and matching baseline ZIP as one group. Groups may arrive in any order. Each case can have a different baseline. A true policy requires an observed citation in every accepted article and a present source.
+
+```sh
+python scripts/publication_evidence.py citation-delivery checklist.json closing.zip \
+  --expected-id "$CHECKLIST_PIN" --case "$FIRST_PIN" first.json baseline-one.zip \
+  --case "$SECOND_PIN" second.json baseline-two.zip --restore accepted-site
+```
+
+The tool stages one verified closing ZIP, checks all required cases, and installs it into a fresh directory. Omit `--restore` to inspect the reports only. Supply one to eight distinct cases. A custodian must independently decide which receipts and policies belong on the checklist. The checklist covers the named cases, with the same static Markdown coverage as the single-receipt command.

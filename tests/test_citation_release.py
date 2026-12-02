@@ -99,6 +99,63 @@ class CitationReleaseTests(unittest.TestCase):
         self.assertNotIn(b'PRIVATE_CASE', (repo / 'case.json').read_bytes())
         self.assertNotIn('PRIVATE_CASE', json.dumps(restored))
 
+    def test_checklist_verifies_two_issued_cases_before_one_restore(self):
+        author = self.root / 'author'
+        shutil.copytree(self.fixture, author)
+        (author / 'template' / FIRST).write_bytes(b'# Dispatch\n\n[First](/support.txt) and [second](/other.txt).\n')
+        revision = cli(author, 'stage')
+        cases = []
+        for source in ('support.txt', 'other.txt'):
+            args = ('citation-case', revision['revision'], '--against', 1, '--source', source, '--article', FIRST)
+            identifier = cli(author, *args)['case_id']
+            cli(author, *args, '--open', identifier)
+            cases.append(identifier)
+        (author / 'template' / FIRST).write_bytes(b'# Dispatch\n\n[First](/support.txt) only.\n')
+        revision = cli(author, 'stage')
+        for identifier in cases:
+            dispositions(author, revision, identifier, {FIRST: 'accept'})
+        approve(author, revision, 'complete.zip')
+        desk = self.root / 'custodian'
+        desk.mkdir()
+        shutil.copytree(ROOT / 'scripts', desk / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
+        for name in ('complete.zip', 'old.zip'):
+            shutil.copyfile(author / name, desk / name)
+        inputs = []
+        for i, case in enumerate(cases):
+            name = f'case-{i}.json'
+            result = cli(author, 'citation-release', revision['revision'], case, 'complete.zip', name, '--baseline', 'old.zip')
+            shutil.copyfile(author / name, desk / name)
+            inputs.append(['--case', result['receipt_sha256'], name, 'old.zip'])
+        order = {'format': 'site-citation-delivery/1', 'release_manifest': revision['digest'],
+                 'cases': [{'receipt_sha256': entry[1], 'require_cited': i == 0} for i, entry in enumerate(inputs)]}
+
+        def check(checklist, pairs, destination, ok):
+            data = json.dumps(checklist).encode()
+            (desk / 'order.json').write_bytes(data)
+            command = [sys.executable, 'scripts/publication_evidence.py', 'citation-delivery', 'order.json',
+                       'complete.zip', '--expected-id', digest(data), '--restore', destination]
+            result = subprocess.run(command + [arg for entry in pairs for arg in entry], cwd=desk,
+                                    text=True, capture_output=True, timeout=90)
+            self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+            return json.loads(result.stdout) if ok else result.stderr
+
+        strict = dict(order, cases=[dict(row, require_cited=True) for row in order['cases']])
+        self.assertIn('require-cited', check(strict, inputs, 'held', False))
+        check(order, inputs[:1], 'held', False)
+        check(order, [inputs[0], inputs[0]], 'held', False)
+        check(order, [inputs[0], inputs[1][:-1] + ['complete.zip']], 'held', False)
+        check(dict(order, cases=[order['cases'][0]] * 2), inputs, 'held', False)
+        self.assertFalse((desk / 'held').exists())
+        report = check(order, list(reversed(inputs)), 'accepted', True)
+        self.assertEqual([row['case_id'] for row in report['cases']], cases)
+        self.assertEqual([row['items'][0]['closing']['status'] for row in report['cases']], ['observed', 'not-observed'])
+        with zipfile.ZipFile(desk / 'complete.zip') as archive:
+            actual = {p.relative_to(desk / 'accepted').as_posix(): p.read_bytes()
+                      for p in (desk / 'accepted').rglob('*') if p.is_file()}
+            self.assertEqual(actual, {n: archive.read(n) for n in archive.namelist()})
+        check(order, inputs, 'accepted', False)
+        self.assertFalse((desk / '.publication-local').exists())
+
     def test_wrong_or_inconsistent_evidence_has_no_output_and_retry_recovers(self):
         repo = self.detached()
         args = ['case.json', 'release.zip', '--baseline', 'old.zip', '--expected-id', self.pin, '--restore', 'out']
