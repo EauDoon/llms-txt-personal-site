@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- A custodian can require every case on a pinned citation checklist to pass before installing a single closing release.
+
 ## [2.9.0] - 2026-12-01
 
 ### Added
