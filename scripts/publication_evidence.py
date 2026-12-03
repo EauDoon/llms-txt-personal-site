@@ -256,12 +256,30 @@ def main(argv=None):
     batch.add_argument('--expected-id', required=True, help='separately retained checklist SHA-256')
     batch.add_argument('--case', nargs=3, action='append', required=True, metavar=('PIN', 'RECEIPT', 'BASELINE'))
     batch.add_argument('--restore', type=Path, help='install the verified release in a fresh directory')
+    pack = sub.add_parser('citation-pack', help='prepare a portable directory of every required citation artifact')
+    pack.add_argument('checklist', type=Path)
+    pack.add_argument('bundle', type=Path)
+    pack.add_argument('destination', type=Path)
+    pack.add_argument('--expected-id', required=True)
+    pack.add_argument('--case', nargs=3, action='append', required=True, metavar=('PIN', 'RECEIPT', 'BASELINE'))
+    packet = sub.add_parser('citation-open', help='verify a relocated citation packet and optionally install its site')
+    packet.add_argument('packet', type=Path)
+    packet.add_argument('--expected-id', required=True)
+    packet.add_argument('--restore', type=Path)
     read = sub.add_parser('read', help='read a review-only dossier without the publication ZIPs')
     read.add_argument('receipt', type=Path)
     read.add_argument('--expected-id', required=True)
     read.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command in ('citation-pack', 'citation-open'):
+            from citation_packet import open_packet, pack_delivery
+            if args.command == 'citation-pack':
+                result = pack_delivery(args.checklist, args.expected_id, args.bundle, args.case, args.destination)
+            else:
+                result = open_packet(args.packet, args.expected_id, args.restore)
+            print(json.dumps(result, indent=2, ensure_ascii=True))
+            return 0
         if args.command == 'citation-delivery':
             from citation_release import verify_delivery
             result = verify_delivery(args.checklist, args.expected_id, args.bundle, args.case, args.restore)

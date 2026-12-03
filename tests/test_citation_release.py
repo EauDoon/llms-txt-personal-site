@@ -156,6 +156,55 @@ class CitationReleaseTests(unittest.TestCase):
         check(order, inputs, 'accepted', False)
         self.assertFalse((desk / '.publication-local').exists())
 
+        def packet(cwd, verb, args, ok=True):
+            cmd = [sys.executable, 'scripts/publication_evidence.py', verb, *args]
+            result = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=90)
+            self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+            self.assertNotIn('Traceback', result.stderr)
+            return json.loads(result.stdout) if ok else result.stderr
+
+        pin = digest((desk / 'order.json').read_bytes())
+        groups = [arg for entry in inputs for arg in entry]
+        args = ['order.json', 'complete.zip', 'transfer', '--expected-id', pin]
+        (desk / 'unrelated-private-note').write_text('PRIVATE_NOTE')
+        # Even an alternate copy of the shared baseline has to identify the right archive.
+        packet(desk, 'citation-pack', args + groups[:-1] + ['complete.zip'], False)
+        self.assertFalse((desk / 'transfer').exists())
+        strict_data = json.dumps(strict).encode()
+        (desk / 'strict.json').write_bytes(strict_data)
+        strict_args = ['strict.json', 'complete.zip', 'held-transfer', '--expected-id', digest(strict_data)]
+        self.assertIn('require-cited', packet(desk, 'citation-pack', strict_args + groups, False))
+        self.assertFalse((desk / 'held-transfer').exists())
+        built = packet(desk, 'citation-pack', args + groups)
+        self.assertEqual((built['cases'], built['baseline_archives'], built['packet_files']), (2, 1, 5))
+        packet(desk, 'citation-pack', args + groups, False)
+        separate = self.root / 'receiving-machine'
+        separate.mkdir()
+        shutil.copytree(ROOT / 'scripts', separate / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copytree(desk / 'transfer', separate / 'parcel')
+        bundle = separate / 'parcel'
+        inventory = {p.relative_to(bundle).as_posix(): p.read_bytes() for p in bundle.rglob('*') if p.is_file()}
+        self.assertNotIn('unrelated-private-note', inventory)
+        verify = ['parcel', '--expected-id', pin, '--restore', 'release']
+        item = bundle / 'receipts' / (inputs[0][1] + '.json')
+        item.unlink()
+        packet(separate, 'citation-open', verify, False)
+        self.assertFalse((separate / 'release').exists())
+        item.write_bytes(inventory[item.relative_to(bundle).as_posix()])
+        extra = bundle / 'unlisted'
+        extra.write_text('local note')
+        packet(separate, 'citation-open', verify, False)
+        self.assertFalse((separate / 'release').exists())
+        extra.unlink()
+        opened = packet(separate, 'citation-open', verify)
+        self.assertEqual(opened['cases'], report['cases'])
+        restored = {p.relative_to(separate / 'release').as_posix(): p.read_bytes()
+                    for p in (separate / 'release').rglob('*') if p.is_file()}
+        self.assertEqual(restored, actual)
+        packet(separate, 'citation-open', verify, False)
+        self.assertEqual(inventory, {p.relative_to(bundle).as_posix(): p.read_bytes()
+                                    for p in bundle.rglob('*') if p.is_file()})
+
     def test_wrong_or_inconsistent_evidence_has_no_output_and_retry_recovers(self):
         repo = self.detached()
         args = ['case.json', 'release.zip', '--baseline', 'old.zip', '--expected-id', self.pin, '--restore', 'out']

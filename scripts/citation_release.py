@@ -210,8 +210,7 @@ def inspect_archives(payload, baseline, bundle, destination=None, *, require_cit
         return result
 
 
-def verify_delivery(checklist, pin, bundle, inputs, destination=None):
-    """Check every required case before installing one closing ZIP."""
+def read_checklist(checklist, pin):
     order = load_pinned(checklist, pin, 16 * 1024)
     if (type(order) is not dict or set(order) != {'format', 'release_manifest', 'cases'}
             or order['format'] != 'site-citation-delivery/1' or not _digest(order['release_manifest'])
@@ -224,6 +223,12 @@ def verify_delivery(checklist, pin, bundle, inputs, destination=None):
                 or row['receipt_sha256'] in policies):
             raise ValueError('expected distinct receipt pins with explicit citation policies')
         policies[row['receipt_sha256']] = row['require_cited']
+    return order, policies
+
+
+def verify_delivery(checklist, pin, bundle, inputs, destination=None):
+    """Check every required case before installing one closing ZIP."""
+    order, policies = read_checklist(checklist, pin)
     if len(inputs) != len(policies) or {entry[0] for entry in inputs} != set(policies):
         raise ValueError('supply each required receipt and baseline exactly once')
     cases = {}
