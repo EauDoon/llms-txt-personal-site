@@ -772,3 +772,22 @@ python scripts/publication_evidence.py citation-delivery checklist.json closing.
 ```
 
 The tool stages one verified closing ZIP, checks all required cases, and installs it into a fresh directory. Omit `--restore` to inspect the reports only. Supply one to eight distinct cases. A custodian must independently decide which receipts and policies belong on the checklist. The checklist covers the named cases, with the same static Markdown coverage as the single-receipt command.
+
+### Transfer a complete citation delivery
+
+Prepare one fresh directory to send to a recipient who has the offline scripts. The packer takes the same approved checklist, release and case groups. It verifies the copied evidence before making the directory available.
+
+```sh
+python scripts/publication_evidence.py citation-pack checklist.json closing.zip transfer \
+  --expected-id "$CHECKLIST_PIN" --case "$FIRST_PIN" first.json baseline-one.zip \
+  --case "$SECOND_PIN" second.json baseline-two.zip
+```
+
+Copy the entire directory and convey the checklist SHA-256 independently. The recipient can inspect it or restore to a new path outside the packet.
+
+```sh
+python scripts/publication_evidence.py citation-open transfer --expected-id "$CHECKLIST_PIN"
+python scripts/publication_evidence.py citation-open transfer --expected-id "$CHECKLIST_PIN" --restore accepted-site
+```
+
+The directory contains the original checklist and closing ZIP, one receipt per required pin, and one ZIP per distinct baseline manifest. It excludes the operator workspace and unrelated local files. Missing or unexpected members, stale pins and failing case policies stop restoration. The bound is 384 MiB across the packet files, with the existing per-file and case limits. The pin binds the checklist and the release inventories it identifies. Obtain it through a trusted channel.
