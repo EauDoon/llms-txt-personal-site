@@ -338,3 +338,19 @@ test('Back follows a directory link selected before the index becomes available'
   const reload = await search('Note', notes, undefined, { state, type: 'reload' });
   assert.equal(reload.rows().length, 25);
 });
+
+test('Back restores the first batch selection even when it moves to the next batch', async () => {
+  const notes = Array.from({ length: 60 }, (_, i) => record('Note ' + i));
+  notes[24].source = '/Note%2024.md';
+  for (const child of [0, 2]) {
+    const first = await search('Note', notes);
+    const link = first.rows()[24].children[child];
+    first.controls['#search-results'].listeners.click({ target: { closest: () => link } });
+    const state = first.history.state;
+    const later = [record('Note A'), ...notes];
+    const back = await search('Note', later, undefined, { state, type: 'back_forward' });
+    assert.equal(back.rows().length, 50);
+    assert.equal(back.document.activeElement.href, link.href);
+    assert.equal((await search('Note', later, undefined, { state, type: 'reload' })).rows().length, 25);
+  }
+});
