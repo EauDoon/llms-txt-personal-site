@@ -6,6 +6,8 @@ const vm = require('node:vm');
 
 async function search(query, records, response, navigation = {}) {
   const element = () => ({
+    set href(path) { this.address = new URL(path, location.href).href; },
+    get href() { return this.address; },
     children: [], value: '', options: [{ value: '' }], listeners: {},
     setAttribute(name, value) { this[name] = value; },
     append(child) { this.children.push(child); },
@@ -144,7 +146,7 @@ test('builder-sized Unicode pages keep the index available', async () => {
 test('source link points to the matching Markdown companion', async () => {
   const valid = await search('notes', [record('Notes', '', {source: '/Notes.md'})]);
   const link = valid.rows()[0].children.at(-1);
-  assert.equal(link.href, '/Notes.md');
+  assert.equal(link.href, 'https://example.test/Notes.md');
   assert.equal(link['aria-label'], 'Markdown source for Notes');
   const invalid = await search('', [record('Notes', '', {source: '/Other.md'})]);
   assert.equal(invalid.controls['#search-results'].children[0], invalid.fallback);
@@ -228,4 +230,27 @@ test('returning from a result restores the expanded batch only on document histo
   }
   first.history.replaceState = () => { throw new Error('History unavailable'); };
   assert.doesNotThrow(() => first.controls['#search-results'].listeners.click(open));
+});
+
+test('Back follows a moved article or source across batches without selecting a replacement', async () => {
+  const notes = Array.from({ length: 80 }, (_, i) => record('Note ' + i));
+  notes[49].source = '/Note%2049.md';
+  const additions = [record('Note A'), record('Note B'), record('Note C')];
+  for (const child of [0, 2]) {
+    const first = await search('Note', notes);
+    first.controls['#search-more'].listeners.click();
+    const link = first.rows()[49].children[child];
+    first.controls['#search-results'].listeners.click({ target: { closest: () => link } });
+    const navigation = { state: first.history.state, type: 'back_forward' };
+    const back = await search('Note', additions.concat(notes), undefined, navigation);
+    assert.equal(back.rows().length, 75);
+    assert.equal(back.rows()[52].children[child].focused, true);
+    back.controls['#search-more'].listeners.click();
+    assert.equal(back.rows().length, 83);
+    assert.equal(back.rows()[75].children[0].focused, true);
+
+    const removed = await search('Note', notes.filter(note => note !== notes[49]), undefined, navigation);
+    assert.equal(removed.rows().length, 50);
+    assert.equal(removed.rows().some(row => row.children.some(element => element.focused)), false);
+  }
 });

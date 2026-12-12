@@ -4,7 +4,7 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
-- Return to the same link in expanded search results after reading an article or its Markdown source.
+- Return to the same article or Markdown link in expanded search results, even when new articles move it into a later batch.
 
 - Keep expanded results and local filters when readers use Skip to content.
 
