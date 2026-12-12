@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Find writing by its image descriptions and keep those descriptions in Atom articles and inline summaries.
+
 - Keep images and their descriptions visible to readers when a Markdown link wraps an image.
 
 - Keep blank cells at the start and end of Markdown table rows so entries stay under the correct headings.
