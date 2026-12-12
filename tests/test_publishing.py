@@ -397,6 +397,28 @@ class PublishingTests(unittest.TestCase):
         cfg = json.loads((ROOT / 'site.config.example.json').read_text(encoding='utf-8'))
         return template, site, dict(cfg, **json_block(cfg))
 
+    def test_search_and_feed_include_image_descriptions_in_reading_order(self):
+        source = (
+            '# Weekly report\n\n![Night crossing](/night.svg)\n\n'
+            'The [![Saffron &amp; Finch](/logo.svg)](/index.html) branch reopened today. '
+            'See the timetable.\n\n![](/decoration.svg)\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            template, site, cfg = self.fixture(directory)
+            (template / 'writing' / 'chart.md').write_text(source, encoding='utf-8')
+            build_site_staged(str(template), str(site), cfg)
+            records = json.loads((site / 'search-index.json').read_text(encoding='utf-8'))
+            record = next(row for row in records if row['source'] == '/writing/chart.md')
+            sentence = 'The Saffron & Finch branch reopened today.'
+            self.assertIn(sentence, record['text'])
+            self.assertIn('Night crossing', record['text'])
+            self.assertNotIn('.svg', record['text'])
+            entry = next(item for item in ET.parse(site / 'feed.xml').findall('{*}entry')
+                         if item.find('{*}link').get('href').endswith('/writing/chart.html'))
+            self.assertEqual(entry.findtext('{*}summary'), sentence)
+            self.assertEqual(entry.findtext('{*}content'), record['text'])
+            self.assertEqual((site / 'writing' / 'chart.md').read_text(encoding='utf-8'), source)
+
     def test_published_table_keeps_empty_cells_under_their_headings(self):
         schedule = (
             '# Schedule\n\n|Mon|Tue|Wed|\n|---|---|---|\n'
