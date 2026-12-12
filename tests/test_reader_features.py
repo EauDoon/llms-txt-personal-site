@@ -465,6 +465,23 @@ class ReaderFeatures(unittest.TestCase):
         self.assertNotIn('href="#hidden"', page)
         self.assertIn('<main id="main-content">', page)
 
+    def test_outline_names_image_headings_without_moving_bookmarks(self):
+        page = render_page("routes", """# Routes
+## [![North &amp; West](/north.svg)](/timetable)
+## Map **for** ![Line A](/a.svg)
+## ![South](/south.svg)
+## ![](/dot.svg)
+## Map **for** ![Line B](/b.svg)
+""", CFG)
+        outline = page.split('<nav class="outline"', 1)[1].split("</nav>", 1)[0]
+        self.assertEqual(re.findall(r'<a href="#([^"]+)">([^<]*)</a>', outline), [
+            ("section", "North &amp; West"), ("map-for", "Map for Line A"),
+            ("section-2", "South"), ("section-3", "Section 4"), ("map-for-2", "Map for Line B"),
+        ])
+        self.assertIn('<h2 id="section"><a href="/timetable"><img ', page)
+        self.assertIn('<h2 id="map-for-2">', page)
+        self.assertNotIn("<img", outline)
+
     def test_fences_are_literal_and_unclosed_fences_terminate(self):
         source = '```html\n<!-- visible -->\n<script>bad()</script>\n[link](https://example.test)\n```\n<!-- hidden -->'
         page = md_to_html(source)

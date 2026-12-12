@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Name image headings in page outlines while preserving existing bookmarks.
+
 - Find writing by its image descriptions and keep those descriptions in Atom articles and inline summaries.
 
 - Keep images and their descriptions visible to readers when a Markdown link wraps an image.
