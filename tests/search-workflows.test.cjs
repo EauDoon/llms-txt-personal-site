@@ -13,7 +13,7 @@ async function search(query, records, response, navigation = {}) {
     append(child) { this.children.push(child); },
     replaceChildren(...children) { this.children = children; },
     addEventListener(name, fn) { this.listeners[name] = fn; },
-    focus() { this.focused = true; },
+    focus() { document.activeElement = this; this.focused = true; },
     cloneNode() { return this; },
   });
   const controls = Object.fromEntries(['query', 'page-type', 'topic', 'search-results', 'search-status', 'search-retry', 'search-more']
@@ -32,18 +32,19 @@ async function search(query, records, response, navigation = {}) {
     pushState(state, _, url) { this.state = state; location.href = url.href; },
     replaceState(state, _, url) { this.state = state; if (url) location.href = url.href; },
   };
+  const document = { body, activeElement: body, querySelector: id => controls[id], createElement: element, createDocumentFragment: element };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../template/search.js'), 'utf8'), {
-    document: { body, activeElement: body, querySelector: id => controls[id], createElement: element, createDocumentFragment: element },
+    document,
     location, history,
     window: {
       addEventListener(name, fn) { listeners[name] = fn; },
       performance: { getEntriesByType() { return [{ type: navigation.type }]; } },
     }, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
-    fetch: async () => response || new Response(JSON.stringify(records)),
+    fetch: async () => typeof response === 'function' ? response() : response || new Response(JSON.stringify(records)),
   });
   await new Promise(resolve => setImmediate(resolve));
   return {
-    controls, fallback, history, location, listeners,
+    controls, fallback, history, location, listeners, document,
     rows: () => controls['#search-results'].children[0].children,
     titles: () => controls['#search-results'].children[0].children.map(row => row.children[0].textContent),
   };
@@ -252,5 +253,34 @@ test('Back follows a moved article or source across batches without selecting a 
     const removed = await search('Note', notes.filter(note => note !== notes[49]), undefined, navigation);
     assert.equal(removed.rows().length, 50);
     assert.equal(removed.rows().some(row => row.children.some(element => element.focused)), false);
+  }
+});
+
+test('Retry keeps the restored link or the control chosen while loading', async () => {
+  const notes = Array.from({ length: 60 }, (_, i) => record('Note ' + i));
+  for (const scenario of ['return', 'filter', 'fresh']) {
+    let finish;
+    const retry = new Promise(resolve => { finish = resolve; });
+    let requests = 0;
+    const fetchIndex = () => requests++ === 0 ? new Response(null, { status: 503 }) : retry;
+    const state = { searchReturn: { limit: 50, href: 'https://example.test/Note%2052.html' } };
+    const result = await search('Note', notes, fetchIndex,
+      scenario === 'fresh' ? {} : { state, type: 'back_forward' });
+    const { controls, document } = result;
+    const button = controls['#search-retry'];
+    assert.equal(button.hidden, false);
+    const loading = button.listeners.click();
+    if (scenario === 'filter') {
+      controls['#page-type'].focus();
+      controls['#page-type'].value = 'page';
+      controls['#page-type'].listeners.change();
+    }
+    finish(new Response(JSON.stringify(notes)));
+    await loading;
+    assert.equal(button.hidden, true);
+    assert.equal(result.rows().length, scenario === 'return' ? 60 : 25);
+    const expected = scenario === 'return' ? result.rows()[52].children[0]
+      : controls[scenario === 'filter' ? '#page-type' : '#query'];
+    assert.equal(document.activeElement, expected);
   }
 });
