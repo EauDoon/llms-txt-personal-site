@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Keep search results current and warn readers when the browser cannot update the search link.
+
 - Use the opening sentence for article summaries when a table comes first.
 
 - Keep escaped pipes inside Markdown table cells so later values stay under the correct headings.

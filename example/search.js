@@ -11,6 +11,7 @@
   let indexed = null;
   let loading = false;
   let visible = 25;
+  let addressStale = false;
   const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
   function originalOffset(text, offset) {
@@ -24,6 +25,7 @@
   }
 
   function restoreState() {
+    addressStale = false;
     const params = new URL(location.href).searchParams;
     query.value = (params.get("q") || "").slice(0, 200);
     for (const [control, key] of [[type, "type"], [topic, "topic"]]) {
@@ -38,7 +40,12 @@
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
-    if (url.href !== location.href) history[mode + "State"](null, "", url);
+    try {
+      if (url.href !== location.href) history[mode + "State"](null, "", url);
+    } catch {
+      // Browsers can throttle frequent history writes. Keep filtering locally.
+    }
+    addressStale = url.href !== location.href;
   }
 
   function search(mode, expand = false) {
@@ -94,6 +101,7 @@
     status.textContent = found.length ? `${found.length} matching page${found.length === 1 ? "" : "s"}.`
       : "No pages match. Try a shorter phrase or clear search.";
     if (found.length > 25) status.textContent += ` Showing ${Math.min(visible, found.length)}.`;
+    if (addressStale) status.textContent += " The page address does not reflect this search.";
   }
 
   async function load(isRetry = false) {
