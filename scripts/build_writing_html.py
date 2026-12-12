@@ -527,7 +527,7 @@ def _rendered_display(content, *, prose_only=False):
             self.image_paragraph = None
 
         def handle_starttag(self, tag, attrs):
-            if prose_only and tag in {"pre", "h1", "h2", "h3", "h4", "h5", "h6"}:
+            if prose_only and tag in {"pre", "table", "h1", "h2", "h3", "h4", "h5", "h6"}:
                 self.skip_block = tag
             if tag == "h1" and not self.heading_done:
                 self.in_heading = True
