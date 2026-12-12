@@ -494,20 +494,36 @@ def markdown_display(md, *, prose_only=False):
             self.parts = []
             self.skip_block = None
             self.heading, self.in_heading, self.heading_done = [], False, False
+            self.image_paragraph = None
 
         def handle_starttag(self, tag, attrs):
             if prose_only and tag in {"pre", "h1", "h2", "h3", "h4", "h5", "h6"}:
                 self.skip_block = tag
             if tag == "h1" and not self.heading_done:
                 self.in_heading = True
+            if prose_only and tag == "p":
+                self.image_paragraph = len(self.parts)
+            if tag == "img":
+                alt = dict(attrs).get("alt") or ""
+                if self.skip_block is None:
+                    self.parts.append(alt)
+                if self.in_heading:
+                    self.heading.append(alt)
 
         def handle_data(self, value):
+            if value.strip():
+                self.image_paragraph = None
             if self.skip_block is None:
                 self.parts.append(value)
             if self.in_heading:
                 self.heading.append(value)
 
         def handle_endtag(self, tag):
+            # Keep inline alt text in a sentence, but a standalone picture
+            # should not replace the first prose sentence in an article summary.
+            if tag == "p" and self.image_paragraph is not None:
+                del self.parts[self.image_paragraph:]
+                self.image_paragraph = None
             if tag == self.skip_block:
                 self.skip_block = None
             if tag == "h1" and self.in_heading:
