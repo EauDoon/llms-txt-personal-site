@@ -341,6 +341,32 @@ class ReaderFeatures(unittest.TestCase):
             self.assertEqual(feed.find('a:entry/a:updated', ns).text, '2025-12-20T00:00:00Z')
             self.assertIsNone(feed.find('a:entry/a:published', ns))
 
+    def test_leading_table_stays_in_article_text_but_out_of_automatic_summaries(self):
+        from build_llms_index import run as build_llms_index
+        table = '|Route \\| stop|Day|\n|---|---|\n|North|Tuesday|\n'
+        sentence = 'North service resumes on Tuesday.'
+        source = '# Routes\n\n' + table + '\n' + sentence + ' Tickets remain valid.\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'writing').mkdir()
+            (root / 'writing' / 'routes.md').write_text(source, encoding='utf-8')
+            (root / 'writing' / 'chart.md').write_text('# Chart\n\n' + table, encoding='utf-8')
+            (root / 'llms.txt').write_text('# Example\n\n<!-- GENERATED WRITING LINKS -->\n', encoding='utf-8')
+            build_llms_index(root, CFG)
+            build_catalog(root, CFG)
+            page = render_page('routes', source, CFG)
+            self.assertIn(f'<meta name="description" content="{sentence}">', page)
+            self.assertIn('<th>Route | stop</th>', page)
+            for name in ('llms.txt', 'writing.md', 'writing.html'):
+                directory_text = (root / name).read_text(encoding='utf-8')
+                self.assertIn(sentence, directory_text)
+                self.assertNotIn('Route | stop', directory_text)
+            entries = {entry.findtext('{*}title'): entry
+                       for entry in ET.parse(root / 'feed.xml').findall('{*}entry')}
+            self.assertEqual(entries['Routes'].findtext('{*}summary'), sentence)
+            self.assertIsNone(entries['Chart'].find('{*}summary'))
+            self.assertIn('Route | stop', entries['Chart'].findtext('{*}content'))
+
     def test_article_without_desc_is_described_by_its_first_sentence_everywhere(self):
         # The article's meta description already fell back to its first
         # sentence, but llms.txt, the writing directory and the feed published
