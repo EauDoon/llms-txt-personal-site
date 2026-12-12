@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Keep escaped pipes inside Markdown table cells so later values stay under the correct headings.
+
 - Read and search formatted image descriptions without literal formatting marks or code tags.
 
 - Name image headings in page outlines while preserving existing bookmarks.
