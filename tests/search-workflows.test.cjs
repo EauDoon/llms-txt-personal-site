@@ -19,17 +19,21 @@ async function search(query, records, response) {
   controls['#query'].form = element();
   const fallback = element();
   controls['#search-results'].children = [fallback];
-  const location = { href: 'https://example.test/search.html?q=' + encodeURIComponent(query) };
+  const listeners = {};
+  const location = {
+    href: 'https://example.test/search.html?q=' + encodeURIComponent(query),
+    get search() { return new URL(this.href).search; },
+  };
   const history = { pushState(_, __, url) { location.href = url.href; }, replaceState(_, __, url) { location.href = url.href; } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../template/search.js'), 'utf8'), {
     document: { querySelector: id => controls[id], createElement: element, createDocumentFragment: element },
     location, history,
-    window: { addEventListener() {} }, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
+    window: { addEventListener(name, fn) { listeners[name] = fn; } }, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
     fetch: async () => response || new Response(JSON.stringify(records)),
   });
   await new Promise(resolve => setImmediate(resolve));
   return {
-    controls, fallback, history, location,
+    controls, fallback, history, location, listeners,
     rows: () => controls['#search-results'].children[0].children,
     titles: () => controls['#search-results'].children[0].children.map(row => row.children[0].textContent),
   };
@@ -164,4 +168,31 @@ test('search stays usable when the browser cannot update the address', async () 
   query.listeners.input();
   assert.equal(new URL(location.href).searchParams.get('q'), 'Brook');
   assert.equal(status.textContent, '1 matching page.');
+});
+
+test('fragment navigation preserves expanded results and a search ahead of the address', async () => {
+  const result = await search('', Array.from({ length: 31 }, (_, i) => record('Note ' + i)));
+  const { controls, history, location, listeners } = result;
+  const query = controls['#query'];
+  query.value = 'Note';
+  query.listeners.input();
+  controls['#search-more'].listeners.click();
+  location.href += '#main-content';
+  listeners.popstate();
+  assert.equal(result.rows().length, 31);
+
+  history.replaceState = () => {};
+  query.value = 'Note 30';
+  query.listeners.input();
+  location.href = location.href.split('#')[0];
+  listeners.popstate();
+  assert.equal(query.value, 'Note 30');
+  assert.deepEqual(result.titles(), ['Note 30']);
+  assert.match(controls['#search-status'].textContent, /address/);
+
+  location.href = 'https://example.test/search.html?q=Note+29';
+  listeners.popstate();
+  assert.equal(query.value, 'Note 29');
+  assert.deepEqual(result.titles(), ['Note 29']);
+  assert.doesNotMatch(controls['#search-status'].textContent, /address/);
 });
