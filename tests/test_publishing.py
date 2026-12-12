@@ -419,6 +419,28 @@ class PublishingTests(unittest.TestCase):
             self.assertEqual(entry.findtext('{*}content'), record['text'])
             self.assertEqual((site / 'writing' / 'chart.md').read_text(encoding='utf-8'), source)
 
+    def test_escaped_table_pipes_stay_in_their_cells(self):
+        source = (
+            '# Schedule\n\n|Route \\| stop|Mon|Tue|\n|---|---|---|\n'
+            '|**North\\|West**|Clinic|Gym|\n||`A\\|B`|Lab|\n'
+            '|South|Walk|East\\|\n|Path\\\\|Run||\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            template, site, cfg = self.fixture(directory)
+            (template / 'writing' / 'schedule.md').write_text(source, encoding='utf-8')
+            build_site_staged(str(template), str(site), cfg)
+            page = (site / 'writing' / 'schedule.html').read_text(encoding='utf-8')
+            self.assertIn('<tr><th>Route | stop</th><th>Mon</th><th>Tue</th></tr>', page)
+            self.assertIn('<tr><td><strong>North|West</strong></td><td>Clinic</td><td>Gym</td></tr>', page)
+            self.assertIn('<tr><td></td><td><code>A|B</code></td><td>Lab</td></tr>', page)
+            self.assertIn('<tr><td>South</td><td>Walk</td><td>East|</td></tr>', page)
+            self.assertIn(r'<tr><td>Path\\</td><td>Run</td><td></td></tr>', page)
+            records = json.loads((site / 'search-index.json').read_text(encoding='utf-8'))
+            record = next(row for row in records if row['source'] == '/writing/schedule.md')
+            self.assertIn('North|West', record['text'])
+            self.assertIn('A|B', record['text'])
+            self.assertEqual((site / 'writing' / 'schedule.md').read_text(encoding='utf-8'), source)
+
     def test_published_table_keeps_empty_cells_under_their_headings(self):
         schedule = (
             '# Schedule\n\n|Mon|Tue|Wed|\n|---|---|---|\n'
