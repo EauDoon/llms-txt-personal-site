@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -64,8 +65,13 @@ def session(repo):
     real_directory(objects)
     db = local / 'history.sqlite3'
     for path in local.glob(db.name + '*'):
-        if is_link_like(path) or not path.is_file():
-            raise ValueError('invalid local history file')
+        try:
+            if is_link_like(path) or not stat.S_ISREG(path.lstat().st_mode):
+                raise ValueError('invalid local history file')
+        except FileNotFoundError:
+            # A concurrent SQLite writer can finish after glob listed its journal.
+            if path.name != db.name + '-journal':
+                raise
     with contextlib.closing(sqlite3.connect(db, timeout=30)) as con:
         con.row_factory = sqlite3.Row
         con.execute('PRAGMA foreign_keys=ON')
