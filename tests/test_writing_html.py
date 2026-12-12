@@ -229,6 +229,18 @@ class WritingHtmlTests(unittest.TestCase):
         self.assertNotIn("!<", unsafe)
         self.assertIn("Logo", unsafe)
 
+    def test_linked_images_keep_their_alt_text_and_destination(self) -> None:
+        rendered = md_to_html(
+            '[![Run &amp; walk](/chart.png "Chart")](week.html "Full week") '
+            '[See ![Map](map.png)](route.html) ![Key](key.png)'
+        )
+        self.assertEqual(
+            rendered,
+            '<p><a href="week.html"><img src="/chart.png" alt="Run &amp; walk"></a> '
+            '<a href="route.html">See <img src="map.png" alt="Map"></a> '
+            '<img src="key.png" alt="Key"></p>',
+        )
+
     def test_balanced_parentheses_stay_in_link_destinations(self) -> None:
         # Wikipedia-style paths are legal URLs. Stopping at the first ")"
         # publishes a destination that does not exist.
