@@ -397,6 +397,27 @@ class PublishingTests(unittest.TestCase):
         cfg = json.loads((ROOT / 'site.config.example.json').read_text(encoding='utf-8'))
         return template, site, dict(cfg, **json_block(cfg))
 
+    def test_published_table_keeps_empty_cells_under_their_headings(self):
+        schedule = (
+            '# Schedule\n\n|Mon|Tue|Wed|\n|---|---|---|\n'
+            '||Clinic|Lab|\n|Run|Rest||\n||Lunch||\n|Run||Lunch|\n||||\n'
+            '| |Clinic|Lab|\n|A&#124;B|C|D\n\n'
+            '||Tue||\n|---|---|---|\n|One|Two|Three|\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            template, site, cfg = self.fixture(directory)
+            (template / 'writing' / 'schedule.md').write_text(schedule, encoding='utf-8')
+            build_site_staged(str(template), str(site), cfg)
+            page = (site / 'writing' / 'schedule.html').read_text(encoding='utf-8')
+            self.assertEqual(page.count('<tr><td></td><td>Clinic</td><td>Lab</td></tr>'), 2)
+            self.assertIn('<tr><td>Run</td><td>Rest</td><td></td></tr>', page)
+            self.assertIn('<tr><td></td><td>Lunch</td><td></td></tr>', page)
+            self.assertIn('<tr><td>Run</td><td></td><td>Lunch</td></tr>', page)
+            self.assertIn('<tr><td></td><td></td><td></td></tr>', page)
+            self.assertIn('<tr><td>A|B</td><td>C</td><td>D</td></tr>', page)
+            self.assertIn('<tr><th></th><th>Tue</th><th></th></tr>', page)
+            self.assertEqual((site / 'writing' / 'schedule.md').read_text(encoding='utf-8'), schedule)
+
     def test_draft_bytes_never_enter_public_build_and_transitions_remove_them(self):
         sentinel = 'UNPUBLISHED_SYNTHETIC_SENTINEL_63eaf7'
         with tempfile.TemporaryDirectory() as directory:
