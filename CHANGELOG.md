@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Keep keyboard focus on the restored result or the filter you chose while search was retrying.
+
 - Keep parallel staging working when another writer finishes while the history directory is being read.
 
 - Return to the same article or Markdown link in expanded search results, even when new articles move it into a later batch.

@@ -54,6 +54,10 @@
     addressStale = url.href !== location.href;
   }
 
+  function canRestoreFocus() {
+    return document.activeElement === document.body || document.activeElement === retry;
+  }
+
   function search(mode, expand = false) {
     const previous = visible;
     if (expand) visible += 25;
@@ -116,7 +120,7 @@
     }
     results.replaceChildren(fragment);
     if (firstNew) firstNew.focus();
-    if (returning && document.activeElement === document.body) returning.focus();
+    if (returning && canRestoreFocus()) returning.focus();
     returnHref = null;
     more.hidden = visible >= found.length;
     status.textContent = found.length ? `${found.length} matching page${found.length === 1 ? "" : "s"}.`
@@ -171,7 +175,7 @@
         bodyTerms: normalize(record.text), titleTerms: normalize(record.title) }));
       retry.hidden = true;
       search();
-      if (isRetry) query.focus();
+      if (isRetry && canRestoreFocus()) query.focus();
     } catch {
       indexed = null;
       more.hidden = true;
