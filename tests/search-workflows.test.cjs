@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-async function search(query, records, response) {
+async function search(query, records, response, navigation = {}) {
   const element = () => ({
     children: [], value: '', options: [{ value: '' }], listeners: {},
     setAttribute(name, value) { this[name] = value; },
@@ -20,15 +20,23 @@ async function search(query, records, response) {
   const fallback = element();
   controls['#search-results'].children = [fallback];
   const listeners = {};
+  const body = element();
   const location = {
     href: 'https://example.test/search.html?q=' + encodeURIComponent(query),
     get search() { return new URL(this.href).search; },
   };
-  const history = { pushState(_, __, url) { location.href = url.href; }, replaceState(_, __, url) { location.href = url.href; } };
+  const history = {
+    state: navigation.state,
+    pushState(state, _, url) { this.state = state; location.href = url.href; },
+    replaceState(state, _, url) { this.state = state; if (url) location.href = url.href; },
+  };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../template/search.js'), 'utf8'), {
-    document: { querySelector: id => controls[id], createElement: element, createDocumentFragment: element },
+    document: { body, activeElement: body, querySelector: id => controls[id], createElement: element, createDocumentFragment: element },
     location, history,
-    window: { addEventListener(name, fn) { listeners[name] = fn; } }, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
+    window: {
+      addEventListener(name, fn) { listeners[name] = fn; },
+      performance: { getEntriesByType() { return [{ type: navigation.type }]; } },
+    }, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
     fetch: async () => response || new Response(JSON.stringify(records)),
   });
   await new Promise(resolve => setImmediate(resolve));
@@ -195,4 +203,29 @@ test('fragment navigation preserves expanded results and a search ahead of the a
   assert.equal(query.value, 'Note 29');
   assert.deepEqual(result.titles(), ['Note 29']);
   assert.doesNotMatch(controls['#search-status'].textContent, /address/);
+});
+
+test('returning from a result restores the expanded batch only on document history navigation', async () => {
+  const records = Array.from({ length: 57 }, (_, i) => record('Note ' + i));
+  const first = await search('Note', records);
+  const address = first.location.href;
+  const more = first.controls['#search-more'];
+  more.listeners.click();
+  more.listeners.click();
+  const open = { target: { closest: () => first.rows()[50].children[0] } };
+  first.controls['#search-results'].listeners.click(open);
+  assert.equal(first.location.href, address);
+  const state = first.history.state;
+  const back = await search('Note', records, undefined, { state, type: 'back_forward' });
+  assert.equal(back.rows().length, 57);
+  assert.equal(back.controls['#search-more'].hidden, true);
+  assert.equal(back.rows()[25].children[0].focused, undefined);
+  assert.equal(back.rows()[50].children[0].focused, true);
+  back.controls['#query'].listeners.input();
+  assert.equal(back.rows().length, 25);
+  for (const type of ['navigate', 'reload']) {
+    assert.equal((await search('Note', records, undefined, { state, type })).rows().length, 25);
+  }
+  first.history.replaceState = () => { throw new Error('History unavailable'); };
+  assert.doesNotThrow(() => first.controls['#search-results'].listeners.click(open));
 });

@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Return to the same link in expanded search results after reading an article or its Markdown source.
+
 - Keep expanded results and local filters when readers use Skip to content.
 
 - Keep search results current and warn readers when the browser cannot update the search link.
