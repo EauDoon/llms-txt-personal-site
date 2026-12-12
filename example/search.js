@@ -12,6 +12,7 @@
   let loading = false;
   let visible = 25;
   let addressStale = false;
+  let lastSearch = location.search;
   const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
   function originalOffset(text, offset) {
@@ -25,6 +26,7 @@
   }
 
   function restoreState() {
+    lastSearch = location.search;
     addressStale = false;
     const params = new URL(location.href).searchParams;
     query.value = (params.get("q") || "").slice(0, 200);
@@ -45,6 +47,7 @@
     } catch {
       // Browsers can throttle frequent history writes. Keep filtering locally.
     }
+    lastSearch = location.search;
     addressStale = url.href !== location.href;
   }
 
@@ -172,7 +175,12 @@
   });
   retry.addEventListener("click", () => load(true));
   more.addEventListener('click', () => search(null, true));
-  window.addEventListener("popstate", () => { restoreState(); search(); });
+  window.addEventListener("popstate", () => {
+    // Skip to content also triggers popstate. Only a changed query restores filters.
+    if (location.search === lastSearch) return;
+    restoreState();
+    search();
+  });
   restoreState();
   load();
 })();
