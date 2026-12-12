@@ -58,7 +58,7 @@ Without `desc`, the article's first sentence after its heading describes it in t
 
 Use only dates you can support. Dates must be real calendar dates in `YYYY-MM-DD` format, and publication cannot follow the updated date. Without `published`, no publication date is asserted. Without `updated`, Article metadata and Atom use the configured site review date, `LAST_UPDATED`. Midnight UTC in Atom encodes a date, not an observed publication time. The feed includes summaries and full visible article text, and does not retain deleted entries.
 
-Make a chart clickable with `[![Weekly distances](/media/week.png)](https://example.com/report)`. The image description also names the link for screen reader users.
+Make a chart clickable with `[![Weekly distances](/media/week.png)](https://example.com/report)`. The image description also names the link for screen reader users. Search and the Atom feed include these descriptions in reading order. An image on its own does not replace the opening prose in an article summary.
 
 To leave a table cell empty, put two pipes next to each other. Under `|Mon|Tue|Wed|`, the row `||Clinic|Lab|` leaves Monday blank and places Clinic on Tuesday and Lab on Wednesday.
 
