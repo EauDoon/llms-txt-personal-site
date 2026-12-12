@@ -186,6 +186,9 @@
       more.hidden = true;
       status.textContent = "Search is unavailable. Browse all published pages below or retry.";
       retry.hidden = false;
+      if (!isRetry && returnHref && canRestoreFocus()) {
+        Array.from(results.querySelectorAll("a")).find(link => link.href === returnHref)?.focus();
+      }
     } finally {
       clearTimeout(timeout);
       loading = false;
@@ -203,13 +206,14 @@
   more.addEventListener('click', () => search(null, true));
   results.addEventListener('click', event => {
     const link = event.target.closest('a');
-    if (!indexed || addressStale || !link ||
+    if (addressStale || !link ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     try {
       const state = history.state;
       if (state != null && Object.getPrototypeOf(state) !== Object.prototype) return;
-      if (visible === 25 && !state?.searchReturn) return;
-      const searchReturn = visible > 25 ? { limit: visible, href: link.href } : null;
+      // Directory links are available before the first batch of results.
+      if (indexed && visible === 25 && !state?.searchReturn) return;
+      const searchReturn = !indexed || visible > 25 ? { limit: visible, href: link.href } : null;
       history.replaceState({ ...state, searchReturn }, "");
     } catch {
       // Following the result still works if this browser cannot save the return position.
@@ -225,7 +229,7 @@
   // Restore only this document's history entry. Shared URLs and reloads start at 25.
   if (window.performance?.getEntriesByType?.('navigation')[0]?.type === 'back_forward') {
     const { limit, href } = history.state?.searchReturn || {};
-    if (Number.isInteger(limit) && limit > 25 && limit <= 5000 && limit % 25 === 0 && typeof href === 'string') {
+    if (Number.isInteger(limit) && limit >= 25 && limit <= 5000 && limit % 25 === 0 && typeof href === 'string') {
       visible = limit;
       returnHref = href;
     }

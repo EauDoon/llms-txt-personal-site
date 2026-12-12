@@ -27,6 +27,8 @@ async function search(query, records, response, navigation = {}) {
     href: 'https://example.test/search.html?q=' + encodeURIComponent(query),
     get search() { return new URL(this.href).search; },
   };
+  if (navigation.directoryHref) fallback.href = navigation.directoryHref;
+  controls['#search-results'].querySelectorAll = () => [fallback];
   const history = {
     state: navigation.state,
     pushState(state, _, url) { this.state = state; location.href = url.href; },
@@ -312,4 +314,27 @@ test('a focused directory link survives a delayed index or stays put after a fai
       assert.equal(document.activeElement, mode === 'removed' ? controls['#query'] : fallback);
     }
   }
+});
+
+test('Back follows a directory link selected before the index becomes available', async () => {
+  const notes = Array.from({ length: 70 }, (_, i) => record('Note ' + i));
+  notes[62].source = '/Note%2062.md';
+  const unavailable = () => new Response(null, { status: 503 });
+  const first = await search('Note', notes, unavailable);
+  const address = first.location.href;
+  first.fallback.href = notes[62].source;
+  const open = { target: { closest: () => first.fallback } };
+  first.controls['#search-results'].listeners.click({ ...open, ctrlKey: true });
+  assert.equal(first.history.state, undefined);
+  first.controls['#search-results'].listeners.click(open);
+  assert.equal(first.location.href, address);
+  const state = first.history.state;
+  const back = await search('Note', notes, undefined, { state, type: 'back_forward' });
+  assert.equal(back.rows().length, 70);
+  assert.equal(back.document.activeElement.href, first.fallback.href);
+  const offline = await search('Note', notes, unavailable,
+    { state, type: 'back_forward', directoryHref: notes[62].source });
+  assert.equal(offline.document.activeElement, offline.fallback);
+  const reload = await search('Note', notes, undefined, { state, type: 'reload' });
+  assert.equal(reload.rows().length, 25);
 });
