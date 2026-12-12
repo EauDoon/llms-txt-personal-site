@@ -284,3 +284,32 @@ test('Retry keeps the restored link or the control chosen while loading', async 
     assert.equal(document.activeElement, expected);
   }
 });
+
+test('a focused directory link survives a delayed index or stays put after a failed load', async () => {
+  const notes = Array.from({ length: 60 }, (_, i) => record('Note ' + i, '', { source: '/Note%20' + i + '.md' }));
+  for (const mode of ['success', 'removed', 'unavailable']) {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const result = await search('Note', notes, () => pending);
+    const { controls, document, fallback } = result;
+    fallback.href = notes[52].source;
+    fallback.focus();
+    controls['#search-results a:focus'] = fallback;
+    // Removing a focused link returns focus to the document body.
+    const list = controls['#search-results'];
+    const render = list.replaceChildren.bind(list);
+    list.replaceChildren = (...children) => {
+      if (document.activeElement === fallback) document.activeElement = document.body;
+      render(...children);
+    };
+    finish(mode === 'unavailable' ? new Response(null, { status: 503 })
+      : new Response(JSON.stringify(mode === 'removed' ? notes.slice(0, 40) : notes)));
+    await new Promise(resolve => setImmediate(resolve));
+    if (mode === 'success') {
+      assert.equal(result.rows().length, 60);
+      assert.equal(document.activeElement, result.rows()[52].children.at(-1));
+    } else {
+      assert.equal(document.activeElement, mode === 'removed' ? controls['#query'] : fallback);
+    }
+  }
+});

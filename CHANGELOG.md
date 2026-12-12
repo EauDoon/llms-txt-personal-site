@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Keep the reader’s place in the page directory when the search index finishes loading or fails.
+
 - Keep keyboard focus on the restored result or the filter you chose while search was retrying.
 
 - Keep parallel staging working when another writer finishes while the history directory is being read.
