@@ -7,7 +7,7 @@
   const status = document.querySelector("#search-status");
   const retry = document.querySelector("#search-retry");
   const more = document.querySelector('#search-more');
-  const fallback = Array.from(results.children, node => node.cloneNode(true));
+  const fallback = Array.from(results.children);
   let indexed = null;
   let loading = false;
   let visible = 25;
@@ -173,13 +173,17 @@
       }
       indexed = records.map(record => ({ ...record, fields: [record.title, record.text, record.description || '', ...(record.topics || [])].map(normalize),
         bodyTerms: normalize(record.text), titleTerms: normalize(record.title) }));
+      // A reader may already be browsing the directory while the index downloads.
+      const focused = document.querySelector("#search-results a:focus");
+      if (focused) returnHref = focused.href;
       retry.hidden = true;
       search();
-      if (isRetry && canRestoreFocus()) query.focus();
+      if ((isRetry || focused) && canRestoreFocus()) query.focus();
     } catch {
+      // A failed fetch leaves the original links and their focus intact.
+      if (indexed) results.replaceChildren(...fallback);
       indexed = null;
       more.hidden = true;
-      results.replaceChildren(...fallback.map(node => node.cloneNode(true)));
       status.textContent = "Search is unavailable. Browse all published pages below or retry.";
       retry.hidden = false;
     } finally {
