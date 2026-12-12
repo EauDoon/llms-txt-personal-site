@@ -1,10 +1,12 @@
 """Operator acceptance using fresh CLI processes and a synthetic fork."""
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,8 +14,12 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import publication
+
 ARTICLE = """<!--
 status: draft
 title: Field notes
@@ -111,6 +117,29 @@ class PublicationTests(unittest.TestCase):
         (directory / 'index.html').write_bytes(b'substituted bytes')
         self.cli('bundle', 1, 'changed.zip', error='candidate files changed')
         self.assertFalse((self.repo / 'changed.zip').exists())
+
+    def test_writer_finishes_between_journal_listing_and_inspection(self):
+        first = self.cli('stage')
+        local = self.repo / publication.LOCAL
+        journal = local / 'history.sqlite3-journal'
+        glob = Path.glob
+        with contextlib.closing(sqlite3.connect(local / 'history.sqlite3')) as writer:
+            writer.execute('PRAGMA journal_mode=DELETE')
+            writer.execute("UPDATE revisions SET warnings='pending' WHERE id=1")
+            self.assertTrue(journal.is_file())
+
+            def finish_writer(folder, pattern):
+                entries = list(glob(folder, pattern))
+                if journal in entries:
+                    writer.rollback()
+                return iter(entries)
+
+            with patch.object(Path, 'glob', finish_writer):
+                with publication.session(self.repo) as (reader, _):
+                    self.assertFalse(journal.exists())
+                    self.assertEqual(publication.current(reader)['digest'], first['digest'])
+        self.assertTrue(self.cli('stage')['reused'])
+        self.assertEqual(len(self.cli('history')['revisions']), 1)
 
     def test_parallel_staging_and_loopback_preview(self):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
