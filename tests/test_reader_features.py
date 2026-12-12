@@ -482,6 +482,22 @@ class ReaderFeatures(unittest.TestCase):
         self.assertIn('<h2 id="map-for-2">', page)
         self.assertNotIn("<img", outline)
 
+    def test_formatted_image_descriptions_keep_text_and_existing_fragments(self):
+        source = """# Chart
+## ![Run `npm test`](/terminal.svg)
+## [![**North** _station_](/map.svg)](/trains)
+Use ![`**raw**` &amp; A_B_C](/key.svg) with `code`.
+"""
+        rendered = md_to_html(source)
+        self.assertIn('alt="Run npm test"', rendered)
+        self.assertIn('<a href="/trains"><img src="/map.svg" alt="North station"></a>', rendered)
+        self.assertIn('alt="**raw** &amp; A_B_C"', rendered)
+        self.assertIn('with <code>code</code>', rendered)
+        page = render_page("chart", source, CFG)
+        self.assertIn('<a href="#npm-test">Run npm test</a>', page)
+        self.assertIn('<a href="#section">North station</a>', page)
+        self.assertIn('<h2 id="npm-test"><img src="/terminal.svg" alt="Run npm test">', page)
+
     def test_fences_are_literal_and_unclosed_fences_terminate(self):
         source = '```html\n<!-- visible -->\n<script>bad()</script>\n[link](https://example.test)\n```\n<!-- hidden -->'
         page = md_to_html(source)

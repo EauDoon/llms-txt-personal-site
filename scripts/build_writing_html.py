@@ -227,6 +227,17 @@ def strip_guidance_comments(md):
 
 def md_to_html(md, *, closed_url_underscores=None):
     """Render Markdown and optionally record source URLs shortened by emphasis."""
+    return _plain_image_codes(_render_markdown(md, closed_url_underscores=closed_url_underscores))
+
+
+def _plain_image_codes(rendered):
+    # Only generated code tags are literal here. Authored angle brackets and
+    # quotes have already been escaped, including those inside code spans.
+    return re.sub(r'<img src="[^"]*" alt="[^"]*">',
+                  lambda image: image[0].replace("<code>", "").replace("</code>", ""), rendered)
+
+
+def _render_markdown(md, *, closed_url_underscores=None):
     md = strip_guidance_comments(md)
     lines = md.split("\n")
     out, i = [], 0
@@ -315,6 +326,8 @@ def md_to_html(md, *, closed_url_underscores=None):
             if not safe:
                 return hold("%s (%s)" % (alt, escaped_target))
             src = escaped_target if target == raw else html.escape(target, quote=True)
+            # Apply the prose rules while literal code and entities are still held.
+            alt = re.sub(r"</?(?:strong|em)>", "", emphasis(alt))
             return hold('<img src="%s" alt="%s">' % (src, alt))
         # One level of parentheses is part of the destination. Cutting at the
         # first ")" turns https://en.wikipedia.org/wiki/Foo_(bar) into a path
@@ -688,6 +701,12 @@ h2, h3, h4 {{ scroll-margin-top: 1rem; }}
 """
 
 
+def render_with_outline(md):
+    # Earlier releases included inline code in the fragment of an image
+    # heading. Derive IDs before removing the code tags from its description.
+    return article_outline(_render_markdown(md))
+
+
 def article_outline(content):
     """Add stable unique fragment IDs to rendered headings, excluding code."""
     used = {"main-content"}
@@ -702,7 +721,7 @@ def article_outline(content):
             identifier = "%s-%d" % (base, suffix); suffix += 1
         used.add(identifier)
         if level != "1":
-            title = _rendered_display(label)[0] if "<img " in label else plain
+            title = _rendered_display(_plain_image_codes(label))[0] if "<img " in label else plain
             title = title.strip() or "Section %d" % (len(entries) + 1)
             entries.append('<li><a href="#%s">%s</a></li>' % (identifier, html.escape(title)))
         return '<h%s id="%s">%s</h%s>' % (level, identifier, label, level)
@@ -710,14 +729,14 @@ def article_outline(content):
     content = content.replace("<table>", '<div class="table-scroll" role="region" aria-label="Article table" tabindex="0"><table>')
     content = content.replace("</table>", "</table></div>")
     outline = '<nav class="outline" aria-label="On this page"><p>On this page</p><ul>%s</ul></nav>' % "".join(entries) if entries else ""
-    return content, outline
+    return _plain_image_codes(content), outline
 
 
 def render_page(slug, source, cfg, style=""):
     """Render one writing page without requiring its slug to be a local filename."""
     meta, md = parse_front_matter(source)
     title = meta.get("title") or slug.replace("-", " ").title()
-    content, outline = article_outline(md_to_html(md))
+    content, outline = render_with_outline(md)
     desc = article_description(meta, md)
     about = [a.strip() for a in meta.get("about", "").split(",") if a.strip()]
     modified = validate_last_updated(meta.get("updated") or cfg.get("LAST_UPDATED"))
