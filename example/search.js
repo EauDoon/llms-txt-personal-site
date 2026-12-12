@@ -11,6 +11,7 @@
   let indexed = null;
   let loading = false;
   let visible = 25;
+  let returnHref = null;
   let addressStale = false;
   let lastSearch = location.search;
   const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -26,6 +27,8 @@
   }
 
   function restoreState() {
+    visible = 25;
+    returnHref = null;
     lastSearch = location.search;
     addressStale = false;
     const params = new URL(location.href).searchParams;
@@ -53,7 +56,11 @@
 
   function search(mode, expand = false) {
     const previous = visible;
-    visible = expand ? visible + 25 : 25;
+    if (expand) visible += 25;
+    else if (mode) {
+      visible = 25;
+      returnHref = null;
+    }
     if (mode) saveState(mode);
     if (!indexed) return;
     const terms = Array.from(query.value.slice(0, 200).matchAll(/"([^"]*)"?|([^\s"]+)/g),
@@ -64,11 +71,12 @@
     const score = record => terms.filter(term => record.titleTerms.includes(term)).length;
     found.sort((a, b) => score(b) - score(a));
     const fragment = document.createDocumentFragment();
-    let firstNew;
+    let firstNew, returning;
     for (const [index, record] of found.slice(0, visible).entries()) {
       const li = document.createElement("li");
       const link = document.createElement("a");
       link.href = record.url;
+      if (link.href === returnHref) returning = link;
       link.textContent = record.title;
       if (expand && index === previous) firstNew = link;
       li.append(link);
@@ -92,6 +100,7 @@
       if (record.source && record.source !== record.url) {
         const source = document.createElement("a");
         source.href = record.source;
+        if (source.href === returnHref) returning = source;
         source.textContent = "Markdown source";
         source.setAttribute("aria-label", "Markdown source for " + record.title);
         li.append(source);
@@ -100,6 +109,8 @@
     }
     results.replaceChildren(fragment);
     if (firstNew) firstNew.focus();
+    if (returning && document.activeElement === document.body) returning.focus();
+    returnHref = null;
     more.hidden = visible >= found.length;
     status.textContent = found.length ? `${found.length} matching page${found.length === 1 ? "" : "s"}.`
       : "No pages match. Try a shorter phrase or clear search.";
@@ -175,6 +186,20 @@
   });
   retry.addEventListener("click", () => load(true));
   more.addEventListener('click', () => search(null, true));
+  results.addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!indexed || addressStale || !link ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    try {
+      const state = history.state;
+      if (state != null && Object.getPrototypeOf(state) !== Object.prototype) return;
+      if (visible === 25 && !state?.searchReturn) return;
+      const searchReturn = visible > 25 ? { limit: visible, href: link.href } : null;
+      history.replaceState({ ...state, searchReturn }, "");
+    } catch {
+      // Following the result still works if this browser cannot save the return position.
+    }
+  });
   window.addEventListener("popstate", () => {
     // Skip to content also triggers popstate. Only a changed query restores filters.
     if (location.search === lastSearch) return;
@@ -182,5 +207,13 @@
     search();
   });
   restoreState();
+  // Restore only this document's history entry. Shared URLs and reloads start at 25.
+  if (window.performance?.getEntriesByType?.('navigation')[0]?.type === 'back_forward') {
+    const { limit, href } = history.state?.searchReturn || {};
+    if (Number.isInteger(limit) && limit > 25 && limit <= 5000 && limit % 25 === 0 && typeof href === 'string') {
+      visible = limit;
+      returnHref = href;
+    }
+  }
   load();
 })();
