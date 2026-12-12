@@ -70,6 +70,13 @@
       && (!topic.value || record.topic_keys.includes(topic.value)));
     const score = record => terms.filter(term => record.titleTerms.includes(term)).length;
     found.sort((a, b) => score(b) - score(a));
+    if (returnHref && found.length > visible) {
+      // New publications can push the link beyond its original batch.
+      const matchesReturn = path => new URL(path, location.href).href === returnHref;
+      const position = found.findIndex(record => matchesReturn(record.url)
+        || (record.source && matchesReturn(record.source)));
+      if (position >= visible) visible = (Math.floor(position / 25) + 1) * 25;
+    }
     const fragment = document.createDocumentFragment();
     let firstNew, returning;
     for (const [index, record] of found.slice(0, visible).entries()) {
