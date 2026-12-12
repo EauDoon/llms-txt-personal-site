@@ -211,9 +211,8 @@
     try {
       const state = history.state;
       if (state != null && Object.getPrototypeOf(state) !== Object.prototype) return;
-      // Directory links are available before the first batch of results.
-      if (indexed && visible === 25 && !state?.searchReturn) return;
-      const searchReturn = !indexed || visible > 25 ? { limit: visible, href: link.href } : null;
+      // New articles can move even a first-batch selection past the cutoff.
+      const searchReturn = { limit: visible, href: link.href };
       history.replaceState({ ...state, searchReturn }, "");
     } catch {
       // Following the result still works if this browser cannot save the return position.
