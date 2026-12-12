@@ -381,6 +381,10 @@ def md_to_html(md, *, closed_url_underscores=None):
             s = s.replace(marker, code)
         return restore_entities(s)
 
+    def table_cells(row):
+        # Only the outer pair frames the row. Adjacent pipes enclose blank cells.
+        return [cell.strip() for cell in row.removeprefix("|").removesuffix("|").split("|")]
+
     def list_item(text):
         nonlocal i
         buf = [text]
@@ -448,11 +452,11 @@ def md_to_html(md, *, closed_url_underscores=None):
         # table
         if s.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:\-|]+\|$", lines[i+1].strip()):
             close()
-            hdr = [c.strip() for c in s.strip("|").split("|")]
+            hdr = table_cells(s)
             out.append("<table><thead><tr>" + "".join("<th>%s</th>" % inline(c) for c in hdr) + "</tr></thead><tbody>")
             i += 2
             while i < len(lines) and lines[i].strip().startswith("|"):
-                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                cells = table_cells(lines[i].strip())
                 out.append("<tr>" + "".join("<td>%s</td>" % inline(c) for c in cells) + "</tr>")
                 i += 1
             out.append("</tbody></table>")
