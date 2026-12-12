@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Keep images and their descriptions visible to readers when a Markdown link wraps an image.
+
 - Keep blank cells at the start and end of Markdown table rows so entries stay under the correct headings.
 
 - Package a complete citation delivery into a portable directory and verify or restore it from the retained checklist pin on a separate machine.

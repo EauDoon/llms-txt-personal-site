@@ -58,6 +58,8 @@ Without `desc`, the article's first sentence after its heading describes it in t
 
 Use only dates you can support. Dates must be real calendar dates in `YYYY-MM-DD` format, and publication cannot follow the updated date. Without `published`, no publication date is asserted. Without `updated`, Article metadata and Atom use the configured site review date, `LAST_UPDATED`. Midnight UTC in Atom encodes a date, not an observed publication time. The feed includes summaries and full visible article text, and does not retain deleted entries.
 
+Make a chart clickable with `[![Weekly distances](/media/week.png)](https://example.com/report)`. The image description also names the link for screen reader users.
+
 To leave a table cell empty, put two pipes next to each other. Under `|Mon|Tue|Wed|`, the row `||Clinic|Lab|` leaves Monday blank and places Clinic on Tuesday and Lab on Wednesday.
 
 Headings receive unique section links and an on-page outline. Fenced code blocks preserve literal text, including HTML examples. Raw HTML in Markdown is escaped. This is a deliberately small Markdown renderer, not a complete CommonMark implementation. Backtick fences, headings, simple lists, links, quotes, simple tables, `**strong**`, and `*emphasis*` or `_emphasis_` are supported. An emphasis delimiter that touches a letter, digit, or `@` on its outside stays literal, so `snake_case`, `2*3*4`, and `@_handle_` keep their text; so does one after a backslash, or written as `&#42;` or `&#95;`. Link destinations and bare URLs are never formatted. List items separated by blank lines stay in one list, and a numbered list that resumes after a code block keeps its number. Article tables scroll horizontally, keyboard users can skip navigation, and printing removes the outline.
