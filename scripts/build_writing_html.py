@@ -488,6 +488,10 @@ def md_to_html(md, *, closed_url_underscores=None):
 
 def markdown_display(md, *, prose_only=False):
     """Return rendered text and the first real H1's text from one HTML parse."""
+    return _rendered_display(md_to_html(md), prose_only=prose_only)
+
+
+def _rendered_display(content, *, prose_only=False):
     class Text(HTMLParser):
         def __init__(self):
             super().__init__(convert_charrefs=True)
@@ -534,7 +538,7 @@ def markdown_display(md, *, prose_only=False):
                 self.parts.append("\t")
 
     text = Text()
-    text.feed(md_to_html(md))
+    text.feed(content)
     text.close()
     return "".join(text.parts).strip(), "".join(text.heading).strip()
 
@@ -690,6 +694,7 @@ def article_outline(content):
     entries = []
     def heading(match):
         level, label = match.groups()
+        # Keep old bookmarks stable even when an image names the heading.
         plain = html.unescape(re.sub(r"<[^>]+>", "", label))
         base = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-") or "section"
         identifier, suffix = base, 2
@@ -697,7 +702,9 @@ def article_outline(content):
             identifier = "%s-%d" % (base, suffix); suffix += 1
         used.add(identifier)
         if level != "1":
-            entries.append('<li><a href="#%s">%s</a></li>' % (identifier, html.escape(plain)))
+            title = _rendered_display(label)[0] if "<img " in label else plain
+            title = title.strip() or "Section %d" % (len(entries) + 1)
+            entries.append('<li><a href="#%s">%s</a></li>' % (identifier, html.escape(title)))
         return '<h%s id="%s">%s</h%s>' % (level, identifier, label, level)
     content = re.sub(r"<h([1-6])>(.*?)</h\1>", heading, content)
     content = content.replace("<table>", '<div class="table-scroll" role="region" aria-label="Article table" tabindex="0"><table>')
