@@ -20,15 +20,16 @@ async function search(query, records, response) {
   const fallback = element();
   controls['#search-results'].children = [fallback];
   const location = { href: 'https://example.test/search.html?q=' + encodeURIComponent(query) };
+  const history = { pushState(_, __, url) { location.href = url.href; }, replaceState(_, __, url) { location.href = url.href; } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../template/search.js'), 'utf8'), {
     document: { querySelector: id => controls[id], createElement: element, createDocumentFragment: element },
-    location, history: { pushState(_, __, url) { location.href = url.href; }, replaceState(_, __, url) { location.href = url.href; } },
+    location, history,
     window: { addEventListener() {} }, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
     fetch: async () => response || new Response(JSON.stringify(records)),
   });
   await new Promise(resolve => setImmediate(resolve));
   return {
-    controls, fallback,
+    controls, fallback, history, location,
     rows: () => controls['#search-results'].children[0].children,
     titles: () => controls['#search-results'].children[0].children.map(row => row.children[0].textContent),
   };
@@ -135,4 +136,32 @@ test('source link points to the matching Markdown companion', async () => {
   assert.equal(link['aria-label'], 'Markdown source for Notes');
   const invalid = await search('', [record('Notes', '', {source: '/Other.md'})]);
   assert.equal(invalid.controls['#search-results'].children[0], invalid.fallback);
+});
+
+test('search stays usable when the browser cannot update the address', async () => {
+  const result = await search('Pine', [record('Pine'), record('Brook', '', { type: 'article' })]);
+  const { controls, history, location } = result;
+  const query = controls['#query'];
+  const status = controls['#search-status'];
+  const replace = history.replaceState;
+  history.replaceState = () => { throw new Error('History unavailable'); };
+  history.pushState = () => {};
+  query.value = 'Brook';
+  query.listeners.input();
+  assert.deepEqual(result.titles(), ['Brook']);
+  assert.match(status.textContent, /1 matching page.*address/);
+  controls['#page-type'].value = 'page';
+  controls['#page-type'].listeners.change();
+  assert.deepEqual(result.titles(), []);
+  assert.match(status.textContent, /No pages match.*address/);
+  query.form.listeners.reset({ preventDefault() {} });
+  assert.equal(query.focused, true);
+  assert.equal(result.rows().length, 2);
+  assert.match(status.textContent, /address/);
+  assert.equal(new URL(location.href).searchParams.get('q'), 'Pine');
+  history.replaceState = replace;
+  query.value = 'Brook';
+  query.listeners.input();
+  assert.equal(new URL(location.href).searchParams.get('q'), 'Brook');
+  assert.equal(status.textContent, '1 matching page.');
 });
