@@ -266,8 +266,12 @@ def md_to_html(md, *, closed_url_underscores=None):
         s = "".join(parts)
         # Emphasis runs after every link and URL is held in a placeholder, so
         # an underscore or asterisk in a destination is never formatted.
-        inert_links = []
         rendered_links = []
+        def hold(fragment):
+            placeholder = '<span data-rendered-link="%d"></span>' % len(rendered_links)
+            rendered_links.append((placeholder, fragment))
+            return placeholder
+
         def link(match):
             label, escaped_target = match.groups()
             raw = restore_entities(html.unescape(escaped_target), escaped=False).strip()
@@ -287,14 +291,10 @@ def md_to_html(md, *, closed_url_underscores=None):
                 or scheme not in {"", "http", "https", "mailto"}
             )
             if unsafe:
-                placeholder = '<span data-inert-markdown-link="%d"></span>' % len(inert_links)
-                inert_links.append((placeholder, "%s (%s)" % (emphasis(label), escaped_target)))
-                return placeholder
+                return hold("%s (%s)" % (emphasis(label), escaped_target))
             # Hold the anchor out of the autolink pass. A label that itself
             # contains <https://...> would otherwise be wrapped again.
-            placeholder = '<span data-rendered-link="%d"></span>' % len(rendered_links)
-            rendered_links.append((placeholder, '<a href="%s">%s</a>' % (href, emphasis(label))))
-            return placeholder
+            return hold('<a href="%s">%s</a>' % (href, emphasis(label)))
         def image(match):
             # ![alt](url) is an image. The link parser otherwise consumes
             # [alt](url) and leaves the "!" in the page as a broken link.
@@ -313,13 +313,9 @@ def md_to_html(md, *, closed_url_underscores=None):
                 and not any(ord(character) < 0x20 or ord(character) == 0x7f for character in target)
             )
             if not safe:
-                placeholder = '<span data-inert-markdown-link="%d"></span>' % len(inert_links)
-                inert_links.append((placeholder, "%s (%s)" % (alt, escaped_target)))
-                return placeholder
+                return hold("%s (%s)" % (alt, escaped_target))
             src = escaped_target if target == raw else html.escape(target, quote=True)
-            placeholder = '<span data-rendered-link="%d"></span>' % len(rendered_links)
-            rendered_links.append((placeholder, '<img src="%s" alt="%s">' % (src, alt)))
-            return placeholder
+            return hold('<img src="%s" alt="%s">' % (src, alt))
         # One level of parentheses is part of the destination. Cutting at the
         # first ")" turns https://en.wikipedia.org/wiki/Foo_(bar) into a path
         # that never existed.
@@ -337,11 +333,6 @@ def md_to_html(md, *, closed_url_underscores=None):
             if not re.match(r"https?://[^/?#]+", trimmed):
                 return match.group(0)
             return hold(url_anchor(trimmed)) + url[len(trimmed):]
-
-        def hold(anchor):
-            placeholder = '<span data-rendered-link="%d"></span>' % len(rendered_links)
-            rendered_links.append((placeholder, anchor))
-            return placeholder
 
         literal_underscores = []
 
@@ -373,9 +364,9 @@ def md_to_html(md, *, closed_url_underscores=None):
                 ))
             s = s.replace(marker, url_anchor(trimmed))
         s = s.replace(URL_UNDERSCORE, "_")
-        for placeholder, inert_text in inert_links:
-            s = s.replace(placeholder, inert_text)
-        for placeholder, rendered in rendered_links:
+        # An image is held before the link containing it. Restore the outer
+        # link first so its label exposes the image placeholder.
+        for placeholder, rendered in reversed(rendered_links):
             s = s.replace(placeholder, rendered)
         for marker, code in literal_code:
             s = s.replace(marker, code)
