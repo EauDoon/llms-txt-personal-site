@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Restore the link opened from the first 25 search results when Back returns to a longer list.
+
 - Return to the most recent directory link when using Back after a slow or failed search.
 
 - Keep the reader’s place in the page directory when the search index finishes loading or fails.
