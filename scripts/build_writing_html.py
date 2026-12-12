@@ -386,8 +386,21 @@ def _render_markdown(md, *, closed_url_underscores=None):
         return restore_entities(s)
 
     def table_cells(row):
-        # Only the outer pair frames the row. Adjacent pipes enclose blank cells.
-        return [cell.strip() for cell in row.removeprefix("|").removesuffix("|").split("|")]
+        # Only an odd run of backslashes escapes a pipe, including at row end.
+        cells, cell = [], []
+        backslashes = 0
+        for char in row.removeprefix("|"):
+            if char == "|" and backslashes % 2 == 0:
+                cells.append("".join(cell).strip())
+                cell.clear()
+            else:
+                if char == "|":
+                    cell.pop()  # Remove the escape before inline formatting.
+                cell.append(char)
+            backslashes = backslashes + 1 if char == "\\" else 0
+        if cell or not cells:
+            cells.append("".join(cell).strip())
+        return cells
 
     def list_item(text):
         nonlocal i
