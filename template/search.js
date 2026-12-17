@@ -16,14 +16,25 @@
   let lastSearch = location.search;
   const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-  function originalOffset(text, offset) {
-    let normalized = 0, original = 0;
+  function excerpt(text, offset, length) {
+    // Translate both ends of the normalized match back to authored text.
+    let normalized = 0, start = 0, end = 0;
     for (const char of text) {
-      if (normalized >= offset) break;
-      normalized += normalize(char).length;
-      original += char.length;
+      const width = normalize(char).length;
+      if (normalized >= offset + length && width) break;
+      if (normalized < offset || (normalized === offset && !width)) start += char.length;
+      normalized += width;
+      end += char.length;
     }
-    return original;
+    // Keep the usual context, extending it for a long phrase. Never split
+    // a surrogate pair or leave a trailing accent outside the excerpt.
+    let left = Math.max(0, start - 60);
+    let right = Math.max(end, left + 180);
+    if (/[\uDC00-\uDFFF]/.test(text.charAt(left))) left--;
+    if (/[\uDC00-\uDFFF]/.test(text.charAt(right))) right++;
+    const marks = /^\p{M}+/u.exec(text.slice(right));
+    if (marks) right += marks[0].length;
+    return (left ? "…" : "") + text.slice(left, right) + (right < text.length ? "…" : "");
   }
 
   function restoreState() {
@@ -92,12 +103,9 @@
       if (expand && index === previous) firstNew = link;
       li.append(link);
       const term = terms.find(term => record.bodyTerms.includes(term));
-      const match = term ? originalOffset(record.text, record.bodyTerms.indexOf(term)) : -1;
-      if (term && match >= 0) {
+      if (term) {
         const paragraph = document.createElement("p");
-        const start = Math.max(0, match - 60);
-        paragraph.textContent = (start ? "…" : "") + record.text.slice(start, start + 180)
-          + (record.text.length > start + 180 ? "…" : "");
+        paragraph.textContent = excerpt(record.text, record.bodyTerms.indexOf(term), term.length);
         li.append(paragraph);
       }
       if (record.description) {
