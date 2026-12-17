@@ -89,7 +89,7 @@ Search results identify core pages versus writing and display authored article d
 
 Search ranks results by the number of query terms found in the title. Equal scores preserve the generated directory order, and an empty query keeps that order. Ranking is a local matching rule, not an authority or factual-confidence score.
 
-Search ignores letter case and Unicode combining accents, so `cafe` finds `Café` and decomposed `Café`. Results retain authored spelling and excerpts. This is normalization, not translation, stemming, or transliteration; topic filters still select the exact normalized authored topic.
+Search ignores letter case and Unicode combining accents, so `cafe` finds `Café` and decomposed `Café`. Excerpts show the first matching body term or phrase in full, with its original spelling. This is normalization, not translation, stemming, or transliteration; topic filters still select the exact normalized authored topic.
 
 Search matches all unquoted words anywhere in a page; double-quoted phrases must appear together within one title, body, description, or topic. Words in separate fields can satisfy an unquoted query but cannot form a phrase. An unfinished opening quote treats the remainder as a phrase. Empty quotes are ignored. Queries remain capped at 200 characters. Run search regressions with `node --test tests/*.test.cjs`.
 

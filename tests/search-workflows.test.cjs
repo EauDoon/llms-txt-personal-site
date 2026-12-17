@@ -354,3 +354,17 @@ test('Back restores the first batch selection even when it moves to the next bat
     assert.equal((await search('Note', later, undefined, { state, type: 'reload' })).rows().length, 25);
   }
 });
+
+test('excerpts show the complete phrase and keep Unicode intact at both edges', async () => {
+  const phrase = 'Cafe\u0301 '.repeat(30) + 'finale\u0301';
+  const cases = [
+    ['"' + 'cafe '.repeat(30) + 'finale"', 'x'.repeat(90) + phrase + ' more', phrase],
+    ['find', '📖' + 'a'.repeat(59) + 'find' + 'b'.repeat(115) + '🔍', 'find'],
+  ];
+  for (const [query, body, expected] of cases) {
+    const result = await search(query, [record('Entry', body)]);
+    const excerpt = result.rows()[0].children[1].textContent;
+    assert.ok(excerpt.includes(expected), excerpt);
+    assert.equal(excerpt, Buffer.from(excerpt).toString());
+  }
+});
