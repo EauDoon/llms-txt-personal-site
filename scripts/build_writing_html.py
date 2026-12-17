@@ -241,13 +241,19 @@ def _render_markdown(md, *, closed_url_underscores=None):
     md = strip_guidance_comments(md)
     lines = md.split("\n")
     out, i = [], 0
-    in_ul = in_ol = False
-    bullet = "-"
+    marker_line = re.compile(r"^(\s*)([-*]|\d+\.)\s+(\S.*)$")
+    # Every open list keeps its last item open to contain any sublists.
+    # Each level records the current item's text column and marker kind.
+    lists = []
+
+    def close_list():
+        _, kind = lists.pop()
+        out[-1] += "</li>"
+        out.append("</ol>" if kind == "." else "</ul>")
 
     def close():
-        nonlocal in_ul, in_ol
-        if in_ul: out.append("</ul>"); in_ul = False
-        if in_ol: out.append("</ol>"); in_ol = False
+        while lists:
+            close_list()
 
     def inline(s):
         literal_code, parts = [], []
@@ -402,8 +408,39 @@ def _render_markdown(md, *, closed_url_underscores=None):
             cells.append("".join(cell).strip())
         return cells
 
-    def list_item(text):
+    def list_item(match):
         nonlocal i
+        spaces, marker, text = match.groups()
+        indent = len(spaces.expandtabs(4))
+        column = len(match.string[:match.start(3)].expandtabs(4))
+        kind = marker[-1]
+
+        # A child starts at or beyond the parent's text, even when the
+        # number has several digits. Dedenting can finish several levels.
+        while len(lists) > 1 and indent < lists[-2][0]:
+            close_list()
+        new_list = not lists or indent >= lists[-1][0]
+        if not new_list:
+            _, previous = lists[-1]
+            # As before, changing bullet style starts a separate list
+            # after a blank line. Switching to or from numbers always does.
+            new_list = kind != previous and ("." in (previous, kind) or not lines[i - 1].strip())
+            if new_list:
+                close_list()
+            else:
+                out[-1] += "</li>"
+                lists.pop()
+
+        if new_list:
+            if kind == ".":
+                # A resumed ordered list keeps its number. Nine digits is
+                # the CommonMark limit.
+                number = marker[:-1].lstrip("0") or "0"
+                start = ' start="%s"' % number if number != "1" and len(number) <= 9 else ""
+                out.append("<ol%s>" % start)
+            else:
+                out.append("<ul>")
+        lists.append((column, kind))
         buf = [text]
         i += 1
         while i < len(lines):
@@ -413,25 +450,16 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 break
             buf.append(stripped)
             i += 1
-        out.append("<li>%s</li>" % inline(" ".join(buf)))
+        out.append("<li>%s" % inline(" ".join(buf)))
 
     while i < len(lines):
         ln = lines[i]
         s = ln.strip()
 
         if not s:
-            # Blank lines between items of one list keep it open, so "1." and
-            # "2." with a blank line between them do not both render as 1.
-            # As in CommonMark, a different bullet after a blank line starts
-            # a new list.
-            following = i + 1
-            while following < len(lines) and not lines[following].strip():
-                following += 1
-            upcoming = lines[following].strip() if following < len(lines) else ""
-            if not ((in_ul and re.match(re.escape(bullet) + r"\s+", upcoming))
-                    or (in_ol and re.match(r"\d+\.\s+", upcoming))):
-                close()
-            i = following; continue
+            # The next item decides whether to continue, nest or close.
+            i += 1
+            continue
 
         fence = opening_fence(s)
         if fence:
@@ -479,23 +507,10 @@ def _render_markdown(md, *, closed_url_underscores=None):
             out.append("</tbody></table>")
             continue
 
-        m = re.match(r"^([-*])\s+(.*)$", s)
+        m = marker_line.match(ln.rstrip())
         if m:
-            if in_ol: out.append("</ol>"); in_ol = False
-            if not in_ul: out.append("<ul>"); in_ul = True
-            bullet = m.group(1)
-            list_item(m.group(2)); continue
-
-        m = re.match(r"^(\d+)\.\s+(.*)$", s)
-        if m:
-            if in_ul: out.append("</ul>"); in_ul = False
-            if not in_ol:
-                # A list that resumes after a code block or a quote keeps the
-                # author's number. Nine digits is the CommonMark limit.
-                number = m.group(1).lstrip("0") or "0"
-                start = ' start="%s"' % number if number != "1" and len(number) <= 9 else ""
-                out.append("<ol%s>" % start); in_ol = True
-            list_item(m.group(2)); continue
+            list_item(m)
+            continue
 
         close()
         buf = []

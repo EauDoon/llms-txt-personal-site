@@ -64,6 +64,44 @@ class WritingHtmlTests(unittest.TestCase):
             "<ol>\n<li>One</li>\n</ol>\n<ul>\n<li>Other kind</li>\n</ul>",
         )
 
+    def test_nested_checklist_keeps_parent_steps_and_wrapped_labels(self) -> None:
+        source = (
+            "1. Prepare\n"
+            "   - Check **files**\n"
+            "   - Check dates\n"
+            "     1. Verify the year\n"
+            "        and month\n"
+            "     2. Confirm\n"
+            "2. Send\n"
+            "   - Email\n\n"
+            "   - Notify\n"
+            "3. Archive"
+        )
+        self.assertEqual(
+            md_to_html(source),
+            "<ol>\n<li>Prepare\n<ul>\n<li>Check <strong>files</strong></li>\n"
+            "<li>Check dates\n<ol>\n<li>Verify the year and month</li>\n"
+            "<li>Confirm</li>\n</ol></li>\n</ul></li>\n"
+            "<li>Send\n<ul>\n<li>Email</li>\n<li>Notify</li>\n</ul></li>\n"
+            "<li>Archive</li>\n</ol>",
+        )
+
+    def test_sublist_starts_at_parent_text_column_and_preserves_start(self) -> None:
+        self.assertEqual(
+            md_to_html("10. Collect\n\n    4. Check\n    5. File\n11. Confirm\n\nDone."),
+            '<ol start="10">\n<li>Collect\n<ol start="4">\n<li>Check</li>\n'
+            '<li>File</li>\n</ol></li>\n<li>Confirm</li>\n</ol>\n<p>Done.</p>',
+        )
+        self.assertEqual(
+            md_to_html("10. Collect\n   11. Confirm"),
+            '<ol start="10">\n<li>Collect</li>\n<li>Confirm</li>\n</ol>',
+        )
+        self.assertEqual(
+            md_to_html("- Heading\n  - Subtask\n\n  * More\n- Next"),
+            "<ul>\n<li>Heading\n<ul>\n<li>Subtask</li>\n</ul>\n"
+            "<ul>\n<li>More</li>\n</ul></li>\n<li>Next</li>\n</ul>",
+        )
+
     def test_numbered_list_resumed_after_a_block_keeps_its_number(self) -> None:
         self.assertEqual(
             md_to_html("1. Run this:\n\n```\nmake\n```\n\n2. Then this.\n3. Done."),
