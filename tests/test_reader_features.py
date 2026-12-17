@@ -158,6 +158,24 @@ class ReaderFeatures(unittest.TestCase):
                 self.assertEqual(links[0].query, '')
                 self.assertEqual(links[0].fragment, '')
 
+    def test_nested_steps_stay_separate_in_html_search_and_feed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            template = Path(directory) / 'template'
+            site = Path(directory) / 'site'
+            (template / 'writing').mkdir(parents=True)
+            source = "# Plan\n\n1. Prepare\n   - Check the **date**\n2. Send\n"
+            (template / 'writing' / 'plan.md').write_text(source, encoding='utf-8')
+            build_site_staged(str(template), str(site), CFG)
+            article = (site / 'writing' / 'plan.html').read_text(encoding='utf-8')
+            self.assertIn("<li>Prepare\n<ul>\n<li>Check the <strong>date</strong></li>\n"
+                          "</ul></li>\n<li>Send</li>", article)
+            self.assertEqual((site / 'writing' / 'plan.md').read_text(encoding='utf-8'), source)
+            record, = json.loads((site / 'search-index.json').read_text(encoding='utf-8'))
+            entry = ET.parse(site / 'feed.xml').find('{*}entry')
+            for text in (record['text'], entry.findtext('{*}content')):
+                self.assertEqual(text.split(), 'Plan Prepare Check the date Send'.split())
+            self.assertEqual(entry.findtext('{*}summary'), 'Prepare')
+
     def test_article_and_search_share_authored_and_configured_entity_policy(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
