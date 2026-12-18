@@ -102,7 +102,7 @@ Search ranks results by the number of query terms found in the title. Equal scor
 
 Search ignores letter case and Unicode combining accents, so `cafe` finds `Café` and decomposed `Café`. Excerpts show the first matching body term or phrase in full, with its original spelling. This is normalization, not translation, stemming, or transliteration; topic filters still select the exact normalized authored topic.
 
-Search matches all unquoted words anywhere in a page; double-quoted phrases must appear together within one title, body, description, or topic. Words in separate fields can satisfy an unquoted query but cannot form a phrase. An unfinished opening quote treats the remainder as a phrase. Empty quotes are ignored. Queries remain capped at 200 characters. Run search regressions with `node --test tests/*.test.cjs`.
+Search matches all unquoted words anywhere in a page; double-quoted phrases must appear together within one title, body, description, or topic. Repeated spaces and nonbreaking spaces count as a single space in a phrase. Tabs and line breaks still separate table cells and paragraphs. Words in separate fields can satisfy an unquoted query but cannot form a phrase. An unfinished opening quote treats the remainder as a phrase. Empty quotes are ignored. Queries remain capped at 200 characters. Run search regressions with `node --test tests/*.test.cjs`.
 
 The Atom feed includes full visible article text as inert `type="text"` content, alongside summaries, dates, and authored topics. Article pages and the writing directory expose a subscription link, and generated reader pages advertise the feed for compatible readers. Drafts remain excluded. External feed-reader behavior requires testing with your chosen reader.
 
