@@ -8,7 +8,7 @@ from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 from build_sitemap import validate_last_updated
 
-from build_writing_html import article_description, document_title, parse_front_matter, markdown_display, reading_estimate
+from build_writing_html import article_description, article_title, document_title, parse_front_matter, markdown_display, reading_estimate
 from build_llms_index import _safe_label
 from publishing import article_topics
 
@@ -17,7 +17,7 @@ def articles(site_dir):
     entries = []
     for path in sorted((Path(site_dir) / "writing").glob("*.md")):
         meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
-        entries.append({"title": meta.get("title") or path.stem.replace("-", " ").title(),
+        entries.append({"title": article_title(meta, body, path.stem),
                         "description": meta.get("desc", ""),
                         # Directory, feed and llms.txt text; search shows only authored desc.
                         "summary": article_description(meta, body),
