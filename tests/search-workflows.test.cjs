@@ -86,6 +86,17 @@ test('accent-insensitive matching preserves readable original excerpts', async (
   assert.deepEqual((await search('CAFÉ', [record('Cafe\u0301')])).titles(), ['Cafe\u0301']);
 });
 
+test('phrases match displayed spaces while keeping the original excerpt and cell boundaries', async () => {
+  const text = 'time   and   tide '.repeat(70) + '🌊 Café\u00a0du   Port at 20\u202fkm';
+  const records = [record('Notes', text), record('Cells', 'Café\tdu Port'), record('Break', 'Café\ndu Port')];
+  const result = await search('"cafe du port"', records);
+  assert.deepEqual(result.titles(), ['Notes']);
+  assert.ok(result.rows()[0].children[1].textContent.includes('🌊 Café\u00a0du   Port'));
+  assert.deepEqual((await search('"20  km"', records)).titles(), ['Notes']);
+  const fields = [record('Blue\u00a0sky'), record('Guide', '', {description: 'blue   sky'})];
+  assert.deepEqual((await search('"blue sky"', fields)).titles(), ['Blue\u00a0sky', 'Guide']);
+});
+
 test('search combines independent words and respects quoted phrases', async () => {
   const records = [record('Alpha', 'Something beta'), record('Alpha beta'), record('Alpha only')];
   assert.deepEqual((await search('alpha beta', records)).titles(), ['Alpha beta', 'Alpha']);
