@@ -499,12 +499,27 @@ def _render_markdown(md, *, closed_url_underscores=None):
             out.append("<h%d>%s</h%d>" % (lvl, inline(m.group(2)), lvl))
             i += 1; continue
 
-        if s.startswith("> "):
+        if s.startswith(("> ", ">\t")):
             close()
-            buf = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                buf.append(lines[i].strip().lstrip(">").strip()); i += 1
-            out.append("<blockquote><p>%s</p></blockquote>" % inline(" ".join(buf)))
+            quote, paragraph = [], []
+            depth = 0
+            while True:
+                line = lines[i].strip() if i < len(lines) else ""
+                prefix = re.match(r"(?:>(?:[ \t]+|$))+", line)
+                level = prefix[0].count(">") if prefix else 0
+                text = line[prefix.end():] if prefix else ""
+                if paragraph and (level != depth or not text):
+                    quote.append("<p>%s</p>" % inline(" ".join(paragraph)))
+                    paragraph.clear()
+                quote.append("<blockquote>" * (level - depth) if level > depth
+                             else "</blockquote>" * (depth - level))
+                if not level:
+                    break
+                depth = level
+                if text:
+                    paragraph.append(text)
+                i += 1
+            out.append("".join(quote))
             continue
 
         # table
