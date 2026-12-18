@@ -97,6 +97,19 @@ test('phrases match displayed spaces while keeping the original excerpt and cell
   assert.deepEqual((await search('"blue sky"', fields)).titles(), ['Blue\u00a0sky', 'Guide']);
 });
 
+test('distant matches get a second passage while nearby terms share one', async () => {
+  const text = 'Café platform. ' + 'Next stop. '.repeat(80) + 'North\u00a0gate is open.';
+  const records = [record('Transit', text)];
+  const result = await search('transit cafe platform "north gate"', records);
+  const snippets = result.rows()[0].children;
+  assert.ok(snippets[1].textContent.includes('Café platform.'));
+  assert.ok(snippets[2].textContent.includes('North\u00a0gate is open.'));
+  assert.equal(snippets[3].textContent, 'Core page');
+  const nearby = await search('cafe platform café', records);
+  assert.equal(nearby.rows()[0].children[2].textContent, 'Core page');
+  assert.deepEqual((await search('cafe "northern gate"', records)).titles(), []);
+});
+
 test('search combines independent words and respects quoted phrases', async () => {
   const records = [record('Alpha', 'Something beta'), record('Alpha beta'), record('Alpha only')];
   assert.deepEqual((await search('alpha beta', records)).titles(), ['Alpha beta', 'Alpha']);

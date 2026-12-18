@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Show a second search excerpt when a matching word or quoted phrase falls outside the first passage.
+
 - Articles without title metadata now use their first rendered H1 across the page, indexes, search and Atom feed. The filename remains the fallback for a page without a heading.
 
 - Keep replies and quoted paragraphs separate in articles, search and the feed. A comparison such as `>5 minutes` after a quote keeps its greater-than sign.

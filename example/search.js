@@ -105,11 +105,17 @@
       link.textContent = record.title;
       if (expand && index === previous) firstNew = link;
       li.append(link);
-      const term = terms.find(term => record.bodyTerms.includes(term));
-      if (term) {
+      // Show a second passage only for a body match outside the first.
+      let firstPassage = "";
+      for (const term of terms) {
+        if (firstPassage.includes(term)) continue;
+        const offset = record.bodyTerms.indexOf(term);
+        if (offset < 0) continue;
         const paragraph = document.createElement("p");
-        paragraph.textContent = excerpt(record.text, record.bodyTerms.indexOf(term), term.length);
+        paragraph.textContent = excerpt(record.text, offset, term.length);
         li.append(paragraph);
+        if (firstPassage) break;
+        firstPassage = normalize(paragraph.textContent);
       }
       if (record.description) {
         const description = document.createElement('p');
