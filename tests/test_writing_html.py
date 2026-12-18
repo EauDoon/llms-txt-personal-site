@@ -43,6 +43,15 @@ class WritingHtmlTests(unittest.TestCase):
             "<p>| not a table</p>\n<p>&gt;not a quote</p>\n<h1>Next section</h1>",
         )
 
+    def test_quote_preserves_replies_and_following_comparison(self):
+        self.assertEqual(
+            md_to_html("> New\n> reply\n>\n> > **Earlier**\n> > note\n>\n> Update\n>5 minutes"),
+            "<blockquote><p>New reply</p><blockquote><p><strong>Earlier</strong> note</p>"
+            "</blockquote><p>Update</p></blockquote>\n<p>&gt;5 minutes</p>",
+        )
+        self.assertEqual(md_to_html("> First\n>\n> Second"),
+                         "<blockquote><p>First</p><p>Second</p></blockquote>")
+
     def test_blank_lines_between_items_keep_one_numbered_list(self) -> None:
         # Each item used to open its own <ol>, so steps 1, 2 and 3 separated
         # by blank lines all displayed as "1.".
