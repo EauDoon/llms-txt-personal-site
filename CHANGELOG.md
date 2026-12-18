@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Find quoted phrases such as `"20 km"` even when the author uses a nonbreaking space or several spaces between words.
+
 - Keep Markdown table rows under their headings in HTML and search when the author omits the outside pipes.
 
 - Keep indented checklists under their parent steps in HTML so substeps no longer change the numbering of the main list.

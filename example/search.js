@@ -14,13 +14,16 @@
   let returnHref = null;
   let addressStale = false;
   let lastSearch = location.search;
-  const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const normalize = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\p{Zs}+/gu, ' ');
 
   function excerpt(text, offset, length) {
     // Translate both ends of the normalized match back to authored text.
     let normalized = 0, start = 0, end = 0;
+    let previousSpace = false;
     for (const char of text) {
-      const width = normalize(char).length;
+      const folded = normalize(char);
+      const width = folded === ' ' && previousSpace ? 0 : folded.length;
+      if (folded) previousSpace = folded === ' ';
       if (normalized >= offset + length && width) break;
       if (normalized < offset || (normalized === offset && !width)) start += char.length;
       normalized += width;
