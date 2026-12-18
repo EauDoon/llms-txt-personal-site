@@ -387,7 +387,8 @@ class PublishingTests(unittest.TestCase):
                 self.assertNotIn('Nested title', listing)
             ns = {'atom': 'http://www.w3.org/2005/Atom'}
             entries = ET.parse(site / 'feed.xml').findall('atom:entry', ns)
-            entry = next(row for row in entries if row.find('atom:title', ns).text == 'Deep Headings')
+            entry = next(row for row in entries if row.find('atom:id', ns).text.endswith('/deep-headings.html'))
+            self.assertEqual(entry.find('atom:title', ns).text, 'Details')
             self.assertEqual(entry.find('atom:summary', ns).text, 'First visible sentence.')
             self.assertEqual((site / 'writing/deep-headings.md').read_text(encoding='utf-8'), source)
 

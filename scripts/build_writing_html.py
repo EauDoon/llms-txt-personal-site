@@ -659,6 +659,11 @@ def page_description(rendered, heading=None):
     return ""
 
 
+def article_title(meta, body, slug):
+    """Prefer an explicit title, then the first visible H1, then the file stem."""
+    return meta.get("title") or markdown_display(body)[1] or slug.replace("-", " ").title()
+
+
 def article_description(meta, body):
     """Return the authored desc, or the article's own first sentence.
 
@@ -796,7 +801,7 @@ def article_outline(content):
 def render_page(slug, source, cfg, style=""):
     """Render one writing page without requiring its slug to be a local filename."""
     meta, md = parse_front_matter(source)
-    title = meta.get("title") or slug.replace("-", " ").title()
+    title = article_title(meta, md, slug)
     content, outline = render_with_outline(md)
     desc = article_description(meta, md)
     about = [a.strip() for a in meta.get("about", "").split(",") if a.strip()]
@@ -874,8 +879,8 @@ def run(site_dir, cfg):
             slug = f[:-3]
             with open(os.path.join(wr, f), encoding="utf-8") as source:
                 markdown = source.read()
-            meta, _ = parse_front_matter(markdown)
-            title = meta.get("title") or slug.replace("-", " ").title()
+            meta, body = parse_front_matter(markdown)
+            title = article_title(meta, body, slug)
             entries.append((slug, title))
             page = render_page(slug, markdown, cfg, style)
             with open(os.path.join(wr, slug + ".html"), "w", encoding="utf-8", newline="") as output:

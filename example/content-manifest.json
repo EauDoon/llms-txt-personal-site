@@ -72,8 +72,8 @@
     },
     {
       "path": "feed.xml",
-      "bytes": 1597,
-      "sha256": "fd5e3a7e692530b4a2c313f500c5a2fc5b05bfe69913d6b8c7b3d16cae1ead2b"
+      "bytes": 1617,
+      "sha256": "8c8f87733c203a25ba13cc5757ee28c57bf7c0298373e1a0bdbe3a479ddb0d5c"
     },
     {
       "path": "focus.html",
@@ -87,18 +87,18 @@
     },
     {
       "path": "index.html",
-      "bytes": 10802,
-      "sha256": "b78dc482a7a32922ff169d98728a2d89d70b94aafaf49dad4ba624587eae98d6"
+      "bytes": 10822,
+      "sha256": "e4f9e4c1e769d645abac232c773ec22be4786a311c89a3a6fb6c70f122890976"
     },
     {
       "path": "llms-full.txt",
-      "bytes": 15763,
-      "sha256": "11b229e1e8b3e30db696680d3a4d275f096679b1298a815bfe80a92118a57f8d"
+      "bytes": 15803,
+      "sha256": "d9b0e84441f740da7297ea8bf93cfd7708a164dca2c9e3ddd986bac7b2023de7"
     },
     {
       "path": "llms.txt",
-      "bytes": 2561,
-      "sha256": "0ebfb7dbb3041b566faf2c62bfa03c2097cdafac40c6e69c997f4446353478bc"
+      "bytes": 2581,
+      "sha256": "a40dba3757c9419e547317998327dc41145f27743faf4b5ba1ed7b831012c899"
     },
     {
       "path": "now.html",
@@ -147,13 +147,13 @@
     },
     {
       "path": "search-index.json",
-      "bytes": 10727,
-      "sha256": "c06687d36b8c3fe99e3b64a0c8577404a6ec598135afb0c500521160dad38988"
+      "bytes": 10747,
+      "sha256": "abfd5fc54e654db0ac883e21684a5c0413ceeb6001685b5c2df453ac089b7067"
     },
     {
       "path": "search.html",
-      "bytes": 5472,
-      "sha256": "6517f0fc6a9678164f7e222ad5c504cfec8e19adcd27a564f0f1134fc2e94a1c"
+      "bytes": 5512,
+      "sha256": "82b14a580e531cb0df0260a14827649f3102d39cbad8018957bb713fb0147bb0"
     },
     {
       "path": "search.js",
@@ -162,8 +162,8 @@
     },
     {
       "path": "search.md",
-      "bytes": 546,
-      "sha256": "9e3a7dba3fc17d0577e60b85260a9e388457bf578a1de948ed2fee85212d36e8"
+      "bytes": 566,
+      "sha256": "17192532fb9195da15de636a8ada1052a2d6ea9fd4f33e9a5dd54055ff685e1d"
     },
     {
       "path": "sitemap.xml",
@@ -187,8 +187,8 @@
     },
     {
       "path": "writing/example-depth-page.html",
-      "bytes": 7247,
-      "sha256": "bf69e6eeb58e9983f642e6963b015f0f940fddb3544a1c0c3b28ecdecfd77f68"
+      "bytes": 7307,
+      "sha256": "5ab351e8e76b03697854eb548e3d02db30760516bd546a02a13e3b0b56f8cff6"
     },
     {
       "path": "writing/example-depth-page.md",
@@ -197,13 +197,13 @@
     },
     {
       "path": "writing.html",
-      "bytes": 3092,
-      "sha256": "5063d0f43150fe162b24471c70ec830dff10b46bfb23e28f7c767ac4a433c7bd"
+      "bytes": 3112,
+      "sha256": "3ebf2de0d865fb6a2ec9a9f3b89df9817bb9a1f8df1f9e9db899cb95c8848c09"
     },
     {
       "path": "writing.md",
-      "bytes": 206,
-      "sha256": "9f6c59493488a1307ad81405dce985882682882f502471f8d3ab9dc2b7531685"
+      "bytes": 226,
+      "sha256": "36a9e89a5a1a852d384a08154ab95f9cb0182c5cb5d4f3b5074b209cb14ad16c"
     }
   ]
 }
