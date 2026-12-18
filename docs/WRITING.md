@@ -60,6 +60,8 @@ Use only dates you can support. Dates must be real calendar dates in `YYYY-MM-DD
 
 Make a chart clickable with `[![Weekly distances](/media/week.png)](https://example.com/report)`. The image description also names the link for screen reader users. Search and the Atom feed include these descriptions in reading order. Bold, emphasis and inline code in an image description contribute their text. For example, `![**North** _station_](/map.svg)` gives readers the name “North station”. An image on its own does not replace the opening prose in an article summary.
 
+You can omit the outside pipes in a table. For example, write `Route | Stops`, then `--- | ---`, then `East | 2` on separate lines. Match the number of divider cells to the headings. Separate following prose with a blank line.
+
 To leave a table cell empty, put two pipes next to each other. Under `|Mon|Tue|Wed|`, the row `||Clinic|Lab|` leaves Monday blank and places Clinic on Tuesday and Lab on Wednesday. To include a literal pipe in a cell, escape it with a backslash. The row `|North\|West|Walk|Rest|` places “North|West” in the first cell.
 
 To put a checklist under a numbered step, indent the child markers to line up with the first word of the step. Use three spaces under `1. ` and four under `10. `. Return to the original column for the next step. This works with `-`, `*` and numbered items, including another list inside a substep.
