@@ -392,7 +392,7 @@ Search runs locally in the browser at /search.html. Published pages:
 - [Your Full Name: public record](/press.html)
 - [Work and products](/products.html)
 - [Your Full Name](/profile.html)
-- [Example Depth Page](/writing/example-depth-page.html)
+- [Example Depth Page: Replace This Title](/writing/example-depth-page.html)
 
 
 ======================================================================
@@ -414,7 +414,7 @@ No topics are published yet.
 
 Last updated: 2026-01-01
 
-- [Example Depth Page](/writing/example-depth-page.md): Open with a bolded thesis paragraph that answers the question the title asks. (Site date (fallback): 2026-01-01)
+- [Example Depth Page: Replace This Title](/writing/example-depth-page.md): Open with a bolded thesis paragraph that answers the question the title asks. (Site date (fallback): 2026-01-01)
 
 
 ======================================================================
