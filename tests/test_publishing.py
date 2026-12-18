@@ -419,6 +419,32 @@ class PublishingTests(unittest.TestCase):
             self.assertEqual(entry.findtext('{*}content'), record['text'])
             self.assertEqual((site / 'writing' / 'chart.md').read_text(encoding='utf-8'), source)
 
+    def test_tables_with_optional_outside_pipes_keep_their_rows(self):
+        source = (
+            '# Schedule\n\nThis week\nRoute | Stops\n:--- | ---:\n'
+            'North\\|West | 5\nEast | 2\n| South | 3 |\n'
+            '## Notes | route\n\nProse | notes\n--- invalid | ---\n\n'
+            '| Mon | Tue |\n|---|---|\nStart | Rest\n|| Finish |\n'
+            'One escaped \\| in prose\n\nA | B\n---|---|---\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            template, site, cfg = self.fixture(directory)
+            (template / 'writing' / 'schedule.md').write_text(source, encoding='utf-8')
+            build_site_staged(str(template), str(site), cfg)
+            page = (site / 'writing' / 'schedule.html').read_text(encoding='utf-8')
+            self.assertEqual(page.count('<table>'), 2)
+            self.assertIn('<p>This week</p>', page)
+            self.assertIn('<th>Route</th><th>Stops</th>', page)
+            for a, b in [('North|West', '5'), ('East', '2'), ('South', '3'), ('Start', 'Rest'), ('', 'Finish')]:
+                self.assertIn(f'<tr><td>{a}</td><td>{b}</td></tr>', page)
+            self.assertIn('>Notes | route</h2>', page)
+            self.assertIn('<p>Prose | notes --- invalid | ---</p>', page)
+            self.assertIn('<p>One escaped \\| in prose</p>', page)
+            records = json.loads((site / 'search-index.json').read_text(encoding='utf-8'))
+            record = next(row for row in records if row['source'] == '/writing/schedule.md')
+            self.assertIn('North|West\t5', record['text'])
+            self.assertEqual((site / 'writing' / 'schedule.md').read_text(encoding='utf-8'), source)
+
     def test_escaped_table_pipes_stay_in_their_cells(self):
         source = (
             '# Schedule\n\n|Route \\| stop|Mon|Tue|\n|---|---|---|\n'
