@@ -408,6 +408,19 @@ def _render_markdown(md, *, closed_url_underscores=None):
             cells.append("".join(cell).strip())
         return cells
 
+    def table_header(index):
+        # A real divider distinguishes a table from prose containing pipes.
+        if index + 1 >= len(lines) or "|" not in lines[index]:
+            return None
+        divider = lines[index + 1].strip()
+        if "|" not in divider:
+            return None
+        rules = table_cells(divider)
+        if not all(re.fullmatch(r":?-+:?", rule) for rule in rules):
+            return None
+        header = table_cells(lines[index].strip())
+        return header if len(header) == len(rules) else None
+
     def list_item(match):
         nonlocal i
         spaces, marker, text = match.groups()
@@ -495,13 +508,18 @@ def _render_markdown(md, *, closed_url_underscores=None):
             continue
 
         # table
-        if s.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:\-|]+\|$", lines[i+1].strip()):
+        hdr = table_header(i)
+        if hdr:
             close()
-            hdr = table_cells(s)
             out.append("<table><thead><tr>" + "".join("<th>%s</th>" % inline(c) for c in hdr) + "</tr></thead><tbody>")
             i += 2
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                cells = table_cells(lines[i].strip())
+            while i < len(lines):
+                row = lines[i].strip()
+                if "|" not in row or re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|>|`{3,}|~{3,})", row):
+                    break
+                cells = table_cells(row)
+                if not row.startswith("|") and len(cells) == 1:
+                    break
                 out.append("<tr>" + "".join("<td>%s</td>" % inline(c) for c in cells) + "</tr>")
                 i += 1
             out.append("</tbody></table>")
@@ -514,7 +532,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
 
         close()
         buf = []
-        while i < len(lines) and lines[i].strip() and not re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
+        while i < len(lines) and lines[i].strip() and not table_header(i) and not re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
             buf.append(lines[i].strip()); i += 1
         # A reserved block prefix is not necessarily a valid block. Consume it
         # as literal paragraph text when none of the block parsers matched so
