@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Recognize underlined Markdown titles and sections in pages, outlines, search and feeds. Automatic summaries skip the heading and its underline.
+
 - Show a second search excerpt when a matching word or quoted phrase falls outside the first passage.
 
 - Articles without title metadata now use their first rendered H1 across the page, indexes, search and Atom feed. The filename remains the fallback for a page without a heading.
