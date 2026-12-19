@@ -13,6 +13,17 @@ from build_writing_html import md_to_html, page_description, render_page, run
 
 
 class WritingHtmlTests(unittest.TestCase):
+    def test_underlined_headings_keep_prose_and_separate_rules_distinct(self):
+        source = "Day one\n===\n\nFirst\nstop\n---\nThe bridge opens at noon. Buses follow.\n\n---\n\n~~~\nSample\n===\n~~~"
+        page = render_page("notes", source, {"FULL_NAME": "Sample", "LAST_UPDATED": "2026-01-01"})
+        self.assertIn('<h1 id="day-one">Day one</h1>', page)
+        self.assertIn('<a href="#first-stop">First stop</a>', page)
+        self.assertIn('<h2 id="first-stop">First stop</h2>', page)
+        self.assertIn('<meta name="description" content="The bridge opens at noon.">', page)
+        self.assertIn('<hr>\n<pre><code>Sample\n===</code></pre>', page)
+        self.assertIn('<table>', md_to_html("Route | Time\n--- | ---\nA | 10"))
+        self.assertEqual(md_to_html("Text\n  - = -"), "<p>Text</p>\n<ul>\n<li>= -</li>\n</ul>")
+
     def test_tilde_fences_keep_code_and_comments_literal(self) -> None:
         self.assertEqual(
             md_to_html("~~~html\n<!-- visible sample -->\n# code heading\n~~~\nAfter."),

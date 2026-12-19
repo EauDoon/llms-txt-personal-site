@@ -99,6 +99,8 @@ class ReaderFeatures(unittest.TestCase):
             (root / 'llms.txt').write_text('<!-- GENERATED WRITING LINKS -->', encoding='utf-8')
             notes = {
                 'transit': ('~~~\n# Example\n~~~\n# **North** &amp; South `B4`', 'North & South B4'),
+                'day-001': ('**Rail** &amp; river\nconnections\n===========\n\nTimetables\n----------\n\nThe bridge opens at noon.',
+                            'Rail & river connections'),
                 'named': ('<!-- title: Override -->\n# Heading', 'Override'),
                 'no-heading': ('## Secondary', 'No Heading'),
             }
