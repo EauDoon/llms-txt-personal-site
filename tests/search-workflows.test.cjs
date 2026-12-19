@@ -437,3 +437,57 @@ test('offer a combined reset only if neither filter alone works', async () => {
   assert.deepEqual(result.rows(), []);
   assert.equal(controls['#search-recovery'].hidden, true);
 });
+
+test('recover a query by removing one term, preserving filters, phrases and history', async () => {
+  const article = {type: 'article', topic_keys: ['travel']};
+  const result = await search('"North gate" train ferry', [
+    record('Tour', 'North gate train', article),
+    record('Express', 'North gate train', article),
+    record('Rail', 'ferry train', article),
+    record('Other topic', 'North gate ferry', {type: 'article'}),
+    record('Other type', 'North gate ferry', {topic_keys: ['travel']}),
+    record('Split', 'North station gate train', article),
+  ]);
+  const {controls, location, listeners} = result;
+  const type = controls['#page-type'], topic = controls['#topic'], query = controls['#query'];
+  type.options.push({value: 'article'});
+  topic.options.push({value: 'travel'});
+  type.value = 'article';
+  topic.value = 'travel';
+  topic.listeners.change();
+  const original = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(buttons().map(b => b.textContent), ['Remove “North gate” (1 page)', 'Remove “ferry” (2 pages)']);
+  buttons()[1].listeners.click();
+  assert.equal(query.value, '"North gate" train');
+  assert.equal(result.document.activeElement, query);
+  assert.deepEqual(result.titles(), ['Tour', 'Express']);
+  assert.equal(new URL(location.href).searchParams.get('q'), query.value);
+  assert.equal(controls['#search-recovery'].hidden, true);
+  location.href = original;
+  listeners.popstate();
+  assert.equal(query.value, '"North gate" train ferry');
+  buttons()[0].listeners.click();
+  assert.deepEqual(result.titles(), ['Rail']);
+  assert.equal(type.value, 'article');
+  assert.equal(topic.value, 'travel');
+});
+
+test('recover only a real single omission, even with adjacent or unfinished quotes', async () => {
+  const {controls, titles} = await search('train"wrong stop"seat', [record('Train seat')]);
+  const buttons = () => controls['#search-recovery'].children;
+  const query = controls['#query'];
+  buttons()[0].listeners.click();
+  assert.equal(query.value, 'train seat');
+  assert.deepEqual(titles(), ['Train seat']);
+  for (const text of ['wrong', 'train wrong missing', 'train wrong wrong', '"" wrong', 'train']) {
+    query.value = text;
+    query.listeners.input();
+    assert.equal(buttons().length, 0);
+  }
+  query.value = 'train "wrong stop';
+  query.listeners.input();
+  assert.equal(buttons()[0].textContent, 'Remove “wrong stop” (1 page)');
+  buttons()[0].listeners.click();
+  assert.equal(query.value, 'train');
+});
