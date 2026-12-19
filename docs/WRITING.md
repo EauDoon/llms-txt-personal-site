@@ -77,6 +77,8 @@ To put a checklist under a numbered step, indent the child markers to line up wi
 
 Start quoted lines with `> `. Use a line containing only `>` between quoted paragraphs. Start a nested reply with `> > `. A comparison such as `>5 minutes` stays outside the quote.
 
+For an underlined heading, put a line of equal signs directly below the title or a line of hyphens directly below a section name. Wrapped title lines form one heading. Leave a blank line before `---` when you want a horizontal rule after a paragraph.
+
 Headings receive unique section links and an on-page outline. Outline labels include image descriptions. A heading without text or a description appears as “Section” followed by its position in the outline. Existing section links stay the same. Fenced code blocks preserve literal text, including HTML examples. Raw HTML in Markdown is escaped. This is a deliberately small Markdown renderer, not a complete CommonMark implementation. Backtick fences, headings, simple lists, links, quotes, simple tables, `**strong**`, and `*emphasis*` or `_emphasis_` are supported. An emphasis delimiter that touches a letter, digit, or `@` on its outside stays literal, so `snake_case`, `2*3*4`, and `@_handle_` keep their text; so does one after a backslash, or written as `&#42;` or `&#95;`. Link destinations and bare URLs are never formatted. List items separated by blank lines stay in one list, and a numbered list that resumes after a code block keeps its number. Article tables scroll horizontally, keyboard users can skip navigation, and printing removes the outline.
 
 When search terms occur far apart, the results show up to two passages from the page. Terms visible in the first passage share that excerpt.
