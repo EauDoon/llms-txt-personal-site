@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Score a complete JSON answer set offline and compare it with a previous set to find individual recoveries and regressions.
+
 - Article review checks for duplicate titles using the same heading and filename fallbacks as the site. Strict review also catches published outlines with headings but no body.
 
 - See how many pages would match after removing one word or quoted phrase. Choose a suggestion to keep the rest of the query and both filters.

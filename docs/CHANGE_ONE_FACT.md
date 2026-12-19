@@ -47,3 +47,21 @@ For a real fork, set `FORK_FACTS_CONFIRMED` to `true` only after the subject
 signs every published fact and source. Set `FORK_ABSENCES_CONFIRMED` to `true`
 only after checking the stated absences, then run the normal fork, build, and
 quality checks.
+
+## Score a complete set of saved answers
+
+Use `python scripts/score_identity_eval.py --list` to see the question IDs.
+Create a local UTF-8 JSON object with one nonempty answer string per ID.
+For example, the entry for this change is `"current_title": "Synthetic Staff Engineer"`.
+Include all remaining IDs. Keep answer files outside the published directory.
+
+```sh
+python scripts/score_identity_eval.py --answers current.json
+python scripts/score_identity_eval.py --answers current.json --compare-to earlier.json
+```
+
+Both sets are scored against the same current questions and configuration.
+The comparison names questions that recovered or regressed even if the total
+stayed the same. Missing phrases and contradictions appear by question.
+Exit 0 means every current answer passed, 1 means at least one failed, and
+2 signals invalid input. The scorer never calls an assistant or saves a run.

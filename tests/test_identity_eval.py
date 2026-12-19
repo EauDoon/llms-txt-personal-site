@@ -255,6 +255,30 @@ class IdentityEvalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["custom\tWhere does Your Full Name work?"])
 
+    def test_complete_answer_sets_compare_per_question_under_one_config(self):
+        questions = load_eval(DATA, EXAMPLE_CONFIG)["questions"]
+        gold = {q["id"]: q["gold_answer"] for q in questions}
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / "old.json"
+            new = Path(directory) / "new.json"
+            old.write_text(json.dumps(dict(gold, full_name="missing")), encoding="utf-8")
+            new.write_text(json.dumps(dict(reversed(list(gold.items())))), encoding="utf-8-sig")
+            args = ["--config", str(EXAMPLE_CONFIG_PATH), "--answers", str(new)]
+            self.assertEqual(run_scorer(*args).returncode, 0)
+            new.write_text(json.dumps(dict(gold, current_title=gold["current_title"] + " Previous title")))
+            result = run_scorer(*args, "--compare-to", str(old))
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["passed_count"], 9)
+            self.assertEqual(report["comparison"], {"previous_passed_count": 9,
+                                                     "regressed": ["current_title"], "recovered": ["full_name"]})
+            for value in [dict(gold, full_name=" "), dict(gold, extra="other"), {}, dict(gold, full_name=42)]:
+                old.write_text(json.dumps(value))
+                invalid = run_scorer(*args, "--compare-to", str(old))
+                self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
+            new.write_text('{"x":"a", "x":"b"}')
+            self.assertIn("duplicate answer ID", run_scorer(*args).stderr)
+
     @staticmethod
     def normalized(value: str) -> str:
         return " ".join(value.casefold().split())

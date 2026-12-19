@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score one pasted answer against the generic identity-question gold set.
+"""Score a pasted answer or compare complete answer sets against identity questions.
 
 The question, gold answer, must_include and must_not_include fields may hold
 {{KEY}} tokens, the placeholders the builder fills. Each is filled from the
@@ -219,9 +219,54 @@ def read_answer(stream) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def score_set(path, questions):
+    """Require exactly one nonblank answer per question, regardless of file order."""
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate answer ID: " + key)
+            result[key] = value
+        return result
+
+    try:
+        answers = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"cannot read answers from {path}: {exc}") from exc
+    if not isinstance(answers, dict) or not questions:
+        raise ValueError("expected an answer object and at least one question")
+    missing = sorted(questions.keys() - answers.keys())
+    unknown = sorted(answers.keys() - questions.keys())
+    if missing or unknown:
+        raise ValueError(f"{path}: missing IDs {missing}, unknown IDs {unknown}")
+    rows = []
+    for key, question in questions.items():
+        answer = answers[key]
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError(f"{path}: {key} requires a nonempty answer string")
+        rows.append({"question_id": key, "source_files": question["source_files"],
+                     **score_answer(question, answer)})
+    return rows
+
+
+def score_runs(questions, current, previous):
+    rows = score_set(current, questions)
+    count = sum(row["passed"] for row in rows)
+    report = {"total": len(rows), "passed_count": count, "passed": count == len(rows),
+              "results": rows, "scoring_note": SCORING_NOTE}
+    if previous is not None:
+        prior = score_set(previous, questions)
+        changes = {"recovered": [], "regressed": [], "previous_passed_count": sum(r["passed"] for r in prior)}
+        for old, new in zip(prior, rows, strict=True):
+            if old["passed"] != new["passed"]:
+                changes["recovered" if new["passed"] else "regressed"].append(new["question_id"])
+        report["comparison"] = changes
+    return report
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Score a pasted assistant answer against one generic identity question."
+        description="Score one pasted answer or complete identity answer sets offline."
     )
     parser.add_argument("question_id", nargs="?", help="Question identifier to score")
     parser.add_argument(
@@ -239,8 +284,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--list", action="store_true", help="List question identifiers and prompts, filled from the config"
     )
+    parser.add_argument("--answers", type=Path, help="JSON object mapping every question ID to an answer")
+    parser.add_argument("--compare-to", type=Path, help="Previous answers to rescore using the same questions")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.compare_to and not args.answers:
+        parser.error("--compare-to requires --answers")
+    if args.answers and (args.list or args.question_id):
+        parser.error("--answers cannot be combined with --list or a question ID")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,6 +317,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     questions = {question["id"]: question for question in dataset["questions"]}
+    if args.answers:
+        try:
+            report = score_runs(questions, args.answers, args.compare_to)
+        except ValueError as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 2
+        dump_json(report)
+        return 0 if report["passed"] else 1
     if args.list:
         for question in dataset["questions"]:
             print("%s\t%s" % (question["id"], question["question"]))
