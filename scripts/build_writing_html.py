@@ -569,12 +569,12 @@ def _render_markdown(md, *, closed_url_underscores=None):
     return "\n".join(out)
 
 
-def markdown_display(md, *, prose_only=False):
+def markdown_display(md, *, prose_only=False, exclude_headings=False):
     """Return rendered text and the first real H1's text from one HTML parse."""
-    return _rendered_display(md_to_html(md), prose_only=prose_only)
+    return _rendered_display(md_to_html(md), prose_only=prose_only, exclude_headings=exclude_headings)
 
 
-def _rendered_display(content, *, prose_only=False):
+def _rendered_display(content, *, prose_only=False, exclude_headings=False):
     class Text(HTMLParser):
         def __init__(self):
             super().__init__(convert_charrefs=True)
@@ -584,7 +584,8 @@ def _rendered_display(content, *, prose_only=False):
             self.image_paragraph = None
 
         def handle_starttag(self, tag, attrs):
-            if prose_only and tag in {"pre", "table", "h1", "h2", "h3", "h4", "h5", "h6"}:
+            if ((prose_only and tag in {"pre", "table"}) or
+                    ((prose_only or exclude_headings) and tag in {"h1", "h2", "h3", "h4", "h5", "h6"})):
                 self.skip_block = tag
             if tag == "h1" and not self.heading_done:
                 self.in_heading = True
@@ -668,9 +669,13 @@ def page_description(rendered, heading=None):
     return ""
 
 
-def article_title(meta, body, slug):
+def article_title(meta, body, slug, *, heading=None):
     """Prefer an explicit title, then the first visible H1, then the file stem."""
-    return meta.get("title") or markdown_display(body)[1] or slug.replace("-", " ").title()
+    if meta.get("title"):
+        return meta["title"]
+    if heading is None:
+        heading = markdown_display(body)[1]
+    return heading or slug.replace("-", " ").title()
 
 
 def article_description(meta, body):
