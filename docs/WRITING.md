@@ -121,3 +121,9 @@ Editorial review warns when multiple valid articles (including drafts) share a t
 Use `--published YYYY-MM-DD` and `--updated YYYY-MM-DD` when the dates are known. Dates must be calendar-valid, and publication cannot follow an explicit update date. Neither option changes draft status or schedules publication. Build review still checks dates against the configured site date when no article update date is supplied.
 
 `python scripts/article.py new notes --title "Notes" --body-file notes.md` copies a UTF-8 Markdown body into a new unpublished article. The source stays unchanged. Existing destinations, link-like inputs, oversized files, empty bodies, and leading comments containing recognized article metadata are rejected. Ordinary guidance comments are preserved in the source and hidden in rendered output. Supply metadata through the command options; review imported body text before publication.
+
+### Plan an editorial review
+
+Run `python scripts/article.py maintenance --as-of 2026-03-01 --days 90` to find published articles last reviewed at least 90 days earlier, oldest first. Undated and future-dated articles appear separately. Only an explicit article review date counts. Invalid articles stop the report so that a partial list cannot look complete.
+
+The same command groups drafts and published articles that have identical nonempty reader text after dropping headings and normalizing Unicode, case and whitespace. Check these groups for copies under different titles. Two different links can have the same text, and even code is compared without regard to case. Review the sources before deciding to keep or remove a copy. Add `--json` for machine-readable paths and ages. This local report leaves the template and public output unchanged.
