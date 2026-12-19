@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Article review checks for duplicate titles using the same heading and filename fallbacks as the site. Strict review also catches published outlines with headings but no body.
+
 - See how many pages would match after removing one word or quoted phrase. Choose a suggestion to keep the rest of the query and both filters.
 
 - Recover matching pages from an empty search by clearing just the filters that hide them. Each option shows the number of pages it restores.
