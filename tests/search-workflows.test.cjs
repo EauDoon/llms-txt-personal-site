@@ -16,7 +16,7 @@ async function search(query, records, response, navigation = {}) {
     focus() { document.activeElement = this; this.focused = true; },
     cloneNode() { return this; },
   });
-  const controls = Object.fromEntries(['query', 'page-type', 'topic', 'search-results', 'search-status', 'search-retry', 'search-more']
+  const controls = Object.fromEntries(['query', 'page-type', 'topic', 'search-results', 'search-status', 'search-recovery', 'search-retry', 'search-more']
     .map(id => ['#' + id, element()]));
   controls['#query'].form = element();
   const fallback = element();
@@ -391,4 +391,49 @@ test('excerpts show the complete phrase and keep Unicode intact at both edges', 
     assert.ok(excerpt.includes(expected), excerpt);
     assert.equal(excerpt, Buffer.from(excerpt).toString());
   }
+});
+
+test('an empty intersection offers only effective filter changes and keeps the phrase', async () => {
+  const records = [record('Map', 'North gate'),
+    record('Train', 'North gate', {type: 'article', topic_keys: ['rail']}),
+    record('Boat', 'North gate', {type: 'article', topic_keys: ['water']}),
+    record('Other', 'North exit', {type: 'page', topic_keys: ['rail']})];
+  const result = await search('"north gate"', records);
+  const {controls, location, listeners} = result;
+  const type = controls['#page-type'], topic = controls['#topic'];
+  type.options.push({value: 'page'});
+  topic.options.push({value: 'rail'});
+  type.value = 'page';
+  topic.value = 'rail';
+  topic.listeners.change();
+  const original = location.href;
+  assert.deepEqual(controls['#search-recovery'].children.map(button => button.textContent), ['Clear page type (1 page)', 'Clear topic (1 page)']);
+  controls['#search-recovery'].children[0].listeners.click();
+  assert.deepEqual(result.titles(), ['Train']);
+  assert.equal(topic.value, 'rail');
+  assert.equal(new URL(location.href).searchParams.get('q'), '"north gate"');
+  assert.equal(result.document.activeElement, type);
+  location.href = original;
+  listeners.popstate();
+  controls['#search-recovery'].children[1].listeners.click();
+  assert.deepEqual(result.titles(), ['Map']);
+  assert.equal(type.value, 'page');
+  assert.equal(topic.value, '');
+});
+
+test('offer a combined reset only if neither filter alone works', async () => {
+  const result = await search('ticket', [record('Train ticket', '', {type: 'article'}),
+    record('Boat ticket', '', {type: 'article'})]);
+  const controls = result.controls;
+  controls['#page-type'].value = 'page';
+  controls['#topic'].value = 'air';
+  controls['#topic'].listeners.change();
+  assert.deepEqual(controls['#search-recovery'].children.map(button => button.textContent), ['Clear both filters (2 pages)']);
+  controls['#search-recovery'].children[0].listeners.click();
+  assert.deepEqual(result.titles(), ['Train ticket', 'Boat ticket']);
+  controls['#topic'].value = 'air';
+  controls['#query'].value = 'absent';
+  controls['#query'].listeners.input();
+  assert.deepEqual(result.rows(), []);
+  assert.equal(controls['#search-recovery'].hidden, true);
 });
