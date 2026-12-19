@@ -83,6 +83,40 @@ class WorkflowTests(unittest.TestCase):
             for slug, source in sources.items():
                 self.assertEqual((root / 'writing' / (slug + '.md')).read_text(encoding='utf-8'), source)
 
+    def test_review_uses_reader_titles_for_duplicates_and_respects_explicit_titles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            writing = Path(directory) / 'writing'
+            writing.mkdir()
+            sources = {'first': '**Café** notes\n====\n\nBody',
+                       'second': '<!--\ntitle: CAFE\u0301 Notes\n-->\n# CAFE\u0301 Notes\n\nOther',
+                       'third': '<!--\ntitle: Another\n-->\n# Café notes\n\nMore',
+                       'field-guide': 'No heading here.', 'fourth': '# Field Guide\n\nText.'}
+            for slug, body in sources.items():
+                (writing / (slug + '.md')).write_text(body, encoding='utf-8')
+            report = review_articles(directory, {'LAST_UPDATED': '2026-01-01'})
+            rows = {Path(r['path']).stem: r for r in report['articles']}
+            self.assertEqual(rows['first']['title'], 'Café notes')
+            self.assertIn('add title metadata', rows['first']['warnings'])
+            self.assertEqual(rows['field-guide']['title'], 'Field Guide')
+            for slug, row in rows.items():
+                self.assertEqual(any('duplicate title' in w for w in row['warnings']), slug != 'third')
+
+    def test_review_distinguishes_an_outline_from_non_prose_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            writing = Path(directory) / 'writing'
+            writing.mkdir()
+            header = '<!--\ntitle: Notes\ndesc: A note\nabout: Tests\nupdated: 2026-01-01\n-->\n# Notes\n\n'
+            path = writing / 'notes.md'
+            for body, count in [('## One\n\n<!-- Later -->\n\nTwo\n---\n', 1),
+                                ('## One\n\n### Details\n', 1),
+                                ('|A|B|\n|---|---|\n|1|2|', 0), ('Notes', 0),
+                                ('~~~\n## this is code\n~~~', 0), ('![Chart](/chart.svg)', 0)]:
+                with self.subTest(body=body):
+                    path.write_text(header + body, encoding='utf-8')
+                    report = review_articles(directory, {'LAST_UPDATED': '2026-01-01'})
+                    self.assertEqual(report['publication_warnings'], count)
+                    self.assertEqual(report['errors'], 0)
+
     def test_new_article_accepts_only_valid_explicit_dates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
