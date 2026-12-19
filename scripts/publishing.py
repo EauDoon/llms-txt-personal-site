@@ -102,7 +102,7 @@ def publication_exclusions(sources, fill, cfg):
     return excluded
 
 
-def review_articles(template, cfg):
+def review_articles(template, cfg, *, body_groups=None):
     """Read bounded article sources and report editorial work without mutation."""
     from build import fill, is_link_like
     from build_inventory import MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES
@@ -162,6 +162,8 @@ def review_articles(template, cfg):
                     record['warnings'].append('review date uses site LAST_UPDATED; add updated for an article-specific date')
                 if meta.get('title') and heading and title_key(meta['title']) != title_key(heading):
                     record['warnings'].append('article heading differs from title metadata; review reader-facing identity')
+                if body_groups is not None and text.strip():
+                    body_groups.setdefault(title_key(text), []).append(record['path'])
                 if not text.strip():
                     record['warnings'].append('add article body before publication')
             except (OSError, UnicodeError, ValueError) as exc:

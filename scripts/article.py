@@ -1,6 +1,7 @@
 """Create and review local articles; never publish or deploy them."""
 import argparse
 import html
+from datetime import date
 import re
 from pathlib import Path
 
@@ -79,6 +80,48 @@ def create_article(repo, slug, title, description='', topics=(), body_path=None,
     return target
 
 
+def maintenance(template, cfg, as_of, days):
+    """Keep explicit article review dates separate from the site fallback."""
+    today = date.fromisoformat(validate_last_updated(as_of, '--as-of'))
+    if days < 1:
+        raise ValueError('--days must be positive')
+    groups = {}
+    articles = review_articles(template, cfg, body_groups=groups)['articles']
+    due, undated, future = [], [], []
+    for article in articles:
+        path = article['path']
+        if article['errors']:
+            raise ValueError(path + ': ' + ', '.join(article['errors']))
+        if article['status'] != 'published':
+            continue
+        updated = article['updated']
+        if not updated:
+            undated.append(path)
+            continue
+        age = (today - date.fromisoformat(updated)).days
+        if age < 0:
+            future.append(path)
+        elif age >= days:
+            due.append({'path': path, 'updated': updated, 'age_days': age})
+    matches = sorted(sorted(paths) for paths in groups.values() if len(paths) > 1)
+    return {'version': 1, 'as_of': as_of, 'days': days,
+            'due': sorted(due, key=lambda row: (row['updated'], row['path'])),
+            'undated': undated, 'future': future, 'matching_bodies': matches}
+
+
+def show_maintenance(report):
+    print('As of %s, due after %d days' % (report['as_of'], report['days']))
+    for row in report['due']:
+        print('Due  %s  %s (%d days)' % (row['path'], row['updated'], row['age_days']))
+    for field, label in (('undated', 'No article date'), ('future', 'Future date')):
+        for path in report[field]:
+            print(label + '  ' + path)
+    for paths in report['matching_bodies']:
+        print('Matching text  ' + ', '.join(paths))
+    if not any(report[k] for k in ('due', 'undated', 'future', 'matching_bodies')):
+        print('No findings.')
+
+
 def main(argv=None):
     configure()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -95,8 +138,19 @@ def main(argv=None):
     review = commands.add_parser('review', help='report local editorial status without building')
     review.add_argument('--json', action='store_true', help='emit a machine-readable report')
     review.add_argument('--strict', action='store_true', help='also fail on published-article warnings')
+    queue = commands.add_parser('maintenance', help='find stale articles and matching body text')
+    queue.add_argument('--as-of', required=True, help='reference date (YYYY-MM-DD)')
+    queue.add_argument('--days', type=int, required=True, help='minimum age in days, inclusive')
+    queue.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'maintenance':
+            report = maintenance(ROOT / 'template', load_config(), args.as_of, args.days)
+            if args.json:
+                dump_json(report)
+            else:
+                show_maintenance(report)
+            return 0
         if args.command == 'review':
             report = review_articles(ROOT / 'template', load_config())
             if args.json:
