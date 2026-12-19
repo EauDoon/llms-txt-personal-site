@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Recover matching pages from an empty search by clearing just the filters that hide them. Each option shows the number of pages it restores.
+
 - Recognize underlined Markdown titles and sections in pages, outlines, search and feeds. Automatic summaries skip the heading and its underline.
 
 - Show a second search excerpt when a matching word or quoted phrase falls outside the first passage.
