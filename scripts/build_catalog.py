@@ -276,6 +276,7 @@ def build_search(site_dir, cfg, entries):
 <div><label for="topic">Topic</label><select id="topic" name="topic"><option value="">All topics</option>%s</select></div></div>
 <div class="search-actions"><button type="submit">Search pages</button><button type="reset">Clear search</button></div></form>
 <p id="search-status" role="status" aria-live="polite">All published pages. Search requires JavaScript.</p>
+<div id="search-recovery" class="search-actions" hidden></div>
 <button id="search-retry" type="button" hidden>Retry search</button>
 <ul id="search-results">%s</ul><button id="search-more" type="button" hidden>Show more results</button><script src="/search.js" defer></script>''' % (options, ''.join(links))
     (Path(site_dir) / "search.html").write_text(
