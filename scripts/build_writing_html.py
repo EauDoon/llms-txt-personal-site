@@ -547,14 +547,23 @@ def _render_markdown(md, *, closed_url_underscores=None):
 
         close()
         buf = []
-        while i < len(lines) and lines[i].strip() and not table_header(i) and not re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
+        tag = "p"
+        while i < len(lines) and lines[i].strip() and not table_header(i):
+            # A Setext underline belongs only to the paragraph immediately
+            # above it. A separate --- is still a horizontal rule.
+            if buf and re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", lines[i]):
+                tag = "h1" if lines[i].lstrip().startswith("=") else "h2"
+                i += 1
+                break
+            if re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
+                break
             buf.append(lines[i].strip()); i += 1
         # A reserved block prefix is not necessarily a valid block. Consume it
         # as literal paragraph text when none of the block parsers matched so
         # malformed table or quote-like prose cannot stall the renderer.
         if not buf:
             buf.append(s); i += 1
-        out.append("<p>%s</p>" % inline(" ".join(buf)))
+        out.append("<%s>%s</%s>" % (tag, inline(" ".join(buf)), tag))
 
     close()
     return "\n".join(out)
