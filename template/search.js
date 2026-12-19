@@ -5,6 +5,7 @@
   const topic = document.querySelector("#topic");
   const results = document.querySelector("#search-results");
   const status = document.querySelector("#search-status");
+  const recovery = document.querySelector("#search-recovery");
   const retry = document.querySelector("#search-retry");
   const more = document.querySelector('#search-more');
   const fallback = Array.from(results.children);
@@ -83,9 +84,10 @@
     if (!indexed) return;
     const terms = Array.from(query.value.slice(0, 200).matchAll(/"([^"]*)"?|([^\s"]+)/g),
       match => normalize((match[1] ?? match[2]).trim())).filter(Boolean);
-    const found = indexed.filter(record => terms.every(term => record.fields.some(field => field.includes(term)))
-      && (!type.value || record.type === type.value)
-      && (!topic.value || record.topic_keys.includes(topic.value)));
+    const matches = indexed.filter(record => terms.every(term => record.fields.some(field => field.includes(term))));
+    const matchesType = record => !type.value || record.type === type.value;
+    const matchesTopic = record => !topic.value || record.topic_keys.includes(topic.value);
+    const found = matches.filter(record => matchesType(record) && matchesTopic(record));
     const score = record => terms.filter(term => record.titleTerms.includes(term)).length;
     found.sort((a, b) => score(b) - score(a));
     if (returnHref && found.length > visible) {
@@ -135,12 +137,37 @@
       }
       fragment.append(li);
     }
+    recovery?.replaceChildren();
+    const canRecover = recovery && !found.length && matches.length;
+    if (recovery) recovery.hidden = !canRecover;
+    if (canRecover) {
+      // Only offer changes that recover results. Leave the original search
+      // intact until a reader explicitly chooses one.
+      function offer(label, count, controls) {
+        if (!count) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${label} (${count} ${count === 1 ? "page" : "pages"})`;
+        button.addEventListener("click", () => {
+          for (const control of controls) control.value = "";
+          search("push");
+          controls[0].focus();
+        });
+        recovery.append(button);
+      }
+      const withoutType = matches.filter(matchesTopic).length;
+      const withoutTopic = matches.filter(matchesType).length;
+      offer("Clear page type", withoutType, [type]);
+      offer("Clear topic", withoutTopic, [topic]);
+      if (!withoutType && !withoutTopic) offer("Clear both filters", matches.length, [type, topic]);
+    }
     results.replaceChildren(fragment);
     if (firstNew) firstNew.focus();
     if (returning && canRestoreFocus()) returning.focus();
     returnHref = null;
     more.hidden = visible >= found.length;
     status.textContent = found.length ? `${found.length} matching page${found.length === 1 ? "" : "s"}.`
+      : canRecover ? "No pages match these filters. Keep your search and change the filters below."
       : "No pages match. Try a shorter phrase or clear search.";
     if (found.length > 25) status.textContent += ` Showing ${Math.min(visible, found.length)}.`;
     if (addressStale) status.textContent += " The page address does not reflect this search.";
