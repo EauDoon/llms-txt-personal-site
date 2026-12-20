@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Check required identity phrases in their named source pages and select questions to rerun after a rebuild.
+
 - Review lost HTML bookmarks and exact or ambiguous file moves before replacing site output.
 
 - Compare reader routes against an earlier build and preview page closures with the navigation CLI.

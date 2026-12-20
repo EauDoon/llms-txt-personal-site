@@ -65,3 +65,21 @@ The comparison names questions that recovered or regressed even if the total
 stayed the same. Missing phrases and contradictions appear by question.
 Exit 0 means every current answer passed, 1 means at least one failed, and
 2 signals invalid input. The scorer never calls an assistant or saves a run.
+
+## Check the evidence after rebuilding
+
+    python scripts/score_identity_eval.py --audit-sources site
+    python scripts/score_identity_eval.py --source-changes previous-site site
+
+The audit looks for each filled required phrase within at least one of the
+question’s named Markdown or text files. It checks normalized source text,
+including markup. Missing phrases or files give exit 1. Invalid input gives
+exit 2. An answer-only exclusion such as a year pattern is inappropriate for
+an entire page with unrelated dates. Continue to score the actual answer for
+contradictions and check factual meaning yourself.
+
+The second command compares the bytes of cited files across two builds and
+returns the questions to ask again in dataset order. Added and removed files
+also count. Unrelated edits and changes confined to the configuration or
+questions are outside this comparison. Both commands resolve example/ and
+site/ prefixes against the named build and accept build-relative paths.
