@@ -49,3 +49,34 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("invalid manifest site URL", audit(self.root))
         with self.assertRaises(ValueError):
             inspect(self.root)
+
+    def test_baseline_detects_only_new_route_loss(self):
+        import shutil
+        prior = self.root.parent / (self.root.name + "-prior")
+        shutil.copytree(self.root, prior)
+        self.addCleanup(shutil.rmtree, prior)
+        cli = [sys.executable, str(ROOT / "scripts/navigation.py"), str(self.root),
+               "--baseline", str(prior), "--fail-on", "regressions"]
+        self.assertEqual(subprocess.run(cli, capture_output=True).returncode, 0)
+        self.assertEqual(subprocess.run(cli + ["--close", "b.html"], capture_output=True).returncode, 1)
+        self.assertEqual(subprocess.run(cli + ["--baseline", str(prior)], capture_output=True).returncode, 1)
+        (self.root / "b.html").write_text("<title>Changed</title>")
+        result = subprocess.run(cli, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout)["impact"]["stranded"],
+                         [{"path": "sub/index.html", "before": ["index.html", "b.html", "sub/index.html"]}])
+        (prior / "content-manifest.json").write_text('{"site":"https://other.example/"}')
+        self.assertEqual(subprocess.run(cli, capture_output=True).returncode, 1)
+
+    def test_closure_reroutes_without_counting_the_closed_page(self):
+        from navigation import link_impact
+        (self.root / "index.html").write_text('<a href="b.html">b</a><a href="a.html">a</a>')
+        (self.root / "a.html").write_text('<a href="b.html">b</a><a href="orphan.html">o</a>')
+        (self.root / "orphan.html").write_text('<a href="sub/">sub</a>')
+        report = inspect(self.root)
+        impact = link_impact(report, closed=["b.html"])
+        self.assertEqual(impact["detours"][0]["after"], ["index.html", "a.html", "orphan.html", "sub/index.html"])
+        self.assertEqual(impact["stranded"], [])
+        for invalid in [["b.html", "b.html"], ["none"], ["index.html"]]:
+            with self.assertRaises(ValueError):
+                link_impact(report, closed=invalid)
