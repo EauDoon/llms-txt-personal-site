@@ -151,3 +151,16 @@ Before temporarily closing a page, try
 must stay open. The normal report and `--to` describe the unchanged build.
 Only `impact` models the closure. Both comparisons require JSON and leave the
 files untouched.
+
+## Preserve reader bookmarks and download addresses
+
+Run `python scripts/review_build.py --continuity --json` before replacing the current
+site. Under continuity, lostBookmarks lists URL-encoded fragment addresses whose
+targets vanished from retained HTML pages. This also catches bookmarks that nobody
+links to inside the site. Static IDs and legacy anchor names count. Contents
+inside HTML templates do not. Check removed pages separately.
+
+For a moved download, exactMoves pairs one removed and one added path with the
+same SHA-256 digest. When multiple paths match, ambiguousMoves keeps the whole
+group for manual review. Edited files do not qualify. These suggestions do not
+create redirects or prove author intent. The existing --check exit codes apply.

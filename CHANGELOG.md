@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Review lost HTML bookmarks and exact or ambiguous file moves before replacing site output.
+
 - Compare reader routes against an earlier build and preview page closures with the navigation CLI.
 
 - Score a complete JSON answer set offline and compare it with a previous set to find individual recoveries and regressions.
