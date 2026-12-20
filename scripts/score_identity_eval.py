@@ -264,6 +264,67 @@ def score_runs(questions, current, previous):
     return report
 
 
+def references(questions):
+    """Resolve dataset source names relative to the selected build."""
+    if not questions:
+        raise ValueError("source checks require at least one question")
+    result = {}
+    for key, question in questions.items():
+        names = []
+        for source in question["source_files"]:
+            name = source.removeprefix("example/") if source.startswith("example/") else source.removeprefix("site/")
+            if (not name.endswith((".md", ".txt")) or "\\" in name or ":" in name
+                    or any(part in ("", ".", "..") for part in name.split("/"))):
+                raise ValueError("%s needs build-relative Markdown or text sources" % key)
+            if name not in names:
+                names.append(name)
+        if not names:
+            raise ValueError("%s has no sources to check" % key)
+        result[key] = names
+    return result
+
+
+def source_index(root, refs):
+    from build import is_link_like
+    from build_inventory import inventory
+
+    if is_link_like(root) or not root.is_dir():
+        raise ValueError("expected a local build directory")
+    wanted = {path for sources in refs.values() for path in sources}
+    return {row["path"]: row["sha256"] for row in inventory(root) if row["path"] in wanted}
+
+
+def audit_sources(questions, root):
+    refs = references(questions)
+    files = source_index(root, refs)
+    texts = {path: normalize((root / path).read_text(encoding="utf-8")) for path in files}
+    results = []
+    for key, names in refs.items():
+        absent = [name for name in names if name not in texts]
+        evidence = []
+        missing = []
+        for phrase in questions[key]["must_include"]:
+            found = [name for name in names if name in texts and normalize(phrase) in texts[name]]
+            evidence.append({"phrase": phrase, "files": found})
+            if not found:
+                missing.append(phrase)
+        results.append({"question_id": key, "missingFiles": absent, "missing": missing,
+                        "evidence": evidence, "passed": not absent and not missing})
+    return {"passed": all(row["passed"] for row in results), "results": results,
+            "scope": "Required phrases in named source files. Answer-only exclusions are scored separately."}
+
+
+def source_changes(questions, previous, current):
+    refs = references(questions)
+    before, after = source_index(previous, refs), source_index(current, refs)
+    added = after.keys() - before.keys()
+    removed = before.keys() - after.keys()
+    changed = {key for key in before.keys() & after.keys() if before[key] != after[key]}
+    touched = added | removed | changed
+    return {"added": sorted(added), "removed": sorted(removed), "changed": sorted(changed),
+            "questions": [key for key, names in refs.items() if touched.intersection(names)]}
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Score one pasted answer or complete identity answer sets offline."
@@ -284,10 +345,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--list", action="store_true", help="List question identifiers and prompts, filled from the config"
     )
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--audit-sources", type=Path, action="append", metavar="BUILD",
+                         help="find required phrases missing from the named local source files")
+    sources.add_argument("--source-changes", type=Path, action="append", nargs=2, metavar=("PRIOR", "CURRENT"),
+                         help="list questions whose source files changed between local builds")
     parser.add_argument("--answers", type=Path, help="JSON object mapping every question ID to an answer")
     parser.add_argument("--compare-to", type=Path, help="Previous answers to rescore using the same questions")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     args = parser.parse_args(argv)
+    if len(args.audit_sources or args.source_changes or []) > 1:
+        parser.error("select one audit or source comparison")
+    if (args.audit_sources or args.source_changes) and (args.list or args.question_id or args.answers or args.compare_to):
+        parser.error("source checks cannot be combined with answer scoring or --list")
     if args.compare_to and not args.answers:
         parser.error("--compare-to requires --answers")
     if args.answers and (args.list or args.question_id):
@@ -317,6 +387,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     questions = {question["id"]: question for question in dataset["questions"]}
+    if args.audit_sources or args.source_changes:
+        try:
+            report = (audit_sources(questions, args.audit_sources[0]) if args.audit_sources else
+                      source_changes(questions, *args.source_changes[0]))
+        except (ValueError, OSError) as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 2
+        dump_json(report)
+        return 0 if report.get("passed", True) else 1
     if args.answers:
         try:
             report = score_runs(questions, args.answers, args.compare_to)

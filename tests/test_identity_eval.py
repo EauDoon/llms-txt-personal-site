@@ -284,5 +284,48 @@ class IdentityEvalTests(unittest.TestCase):
         return " ".join(value.casefold().split())
 
 
+    def test_audit_uses_named_files_and_filled_phrases(self):
+        args = ["--config", str(EXAMPLE_CONFIG_PATH), "--audit-sources"]
+        base = run_scorer(*args, str(ROOT / "example"))
+        self.assertEqual(base.returncode, 0, base.stderr)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "build"
+            shutil.copytree(ROOT / "example", root)
+            page = root / "profile.md"
+            email = EXAMPLE_CONFIG["EMAIL"]
+            page.write_text(page.read_text(encoding="utf-8").replace(email, ""), encoding="utf-8")
+            (root / "other.txt").write_text(email, encoding="utf-8")
+            result = run_scorer(*args, str(root))
+            self.assertEqual(result.returncode, 1)
+            failed = [row for row in json.loads(result.stdout)["results"] if not row["passed"]]
+            self.assertEqual([(r["question_id"], r["missing"]) for r in failed], [("contact_email", [email])])
+
+    def test_repeated_source_modes_and_empty_question_sets_are_errors(self):
+        for mode in (["--audit-sources", str(ROOT / "example")],
+                     ["--source-changes", str(ROOT / "example"), str(ROOT / "example")]):
+            self.assertEqual(run_scorer(*mode, *mode).returncode, 2)
+            with tempfile.TemporaryDirectory() as folder:
+                data = Path(folder) / "empty.json"
+                data.write_text('{"questions": []}', encoding="utf-8")
+                result = run_scorer("--data", str(data), *mode)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+
+    def test_queue_tracks_edits_and_missing_pages_without_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = ROOT / "example"
+            new = Path(folder) / "site"
+            shutil.copytree(old, new)
+            (new / "press.md").unlink()
+            (new / "now.md").write_text("New", encoding="utf-8")
+            (new / "other.md").write_text("Unrelated", encoding="utf-8")
+            result = run_scorer("--config", str(EXAMPLE_CONFIG_PATH), "--source-changes", str(old), str(new))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {
+                "changed": ["now.md"], "removed": ["press.md"], "added": [],
+                "questions": ["current_role_location", "podcast_absence"],
+            })
+
+
 if __name__ == "__main__":
     unittest.main()
