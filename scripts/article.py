@@ -1,14 +1,18 @@
 """Create and review local articles; never publish or deploy them."""
 import argparse
 import html
+from collections import deque
 from datetime import date
+from html.parser import HTMLParser
+from urllib.parse import quote, unquote, urljoin, urlsplit
 import re
 from pathlib import Path
 
-from build import is_link_like, load_config
+from build import fill, is_link_like, load_config
+from check_artifacts import origin
 from build_llms_index import _safe_label
-from publishing import FIELDS, review_articles
-from build_writing_html import parse_front_matter
+from publishing import FIELDS, article_metadata, review_articles
+from build_writing_html import md_to_html, parse_front_matter
 from build_sitemap import validate_last_updated
 from console_output import configure, dump_json
 from version import __version__
@@ -122,6 +126,80 @@ def show_maintenance(report):
         print('No findings.')
 
 
+class BodyAnchors(HTMLParser):
+    """Read authored links after Markdown processing, without generated navigation."""
+
+    def __init__(self):
+        super().__init__()
+        self.hrefs = set()
+
+    def handle_starttag(self, tag, attrs):
+        href = dict(attrs).get('href')
+        if tag == 'a' and href:
+            self.hrefs.add(href)
+
+
+def article_links(template, cfg, start=None, withdraw=()):
+    articles = {}
+    for row in review_articles(template, cfg)['articles']:
+        if row['errors']:
+            raise ValueError(row['path'] + ': ' + ', '.join(row['errors']))
+        if row['status'] == 'published':
+            articles[Path(row['path']).stem] = row['path']
+    chosen = [start] if start is not None else withdraw
+    if not chosen or len(set(chosen)) != len(chosen) or any(name not in articles for name in chosen):
+        raise ValueError('choose each published article slug once')
+
+    base = 'https://' + cfg['DOMAIN'] + '/'
+    site_origin = origin(urlsplit(base))
+    targets = {'/' + path[:-3] + ext: slug for slug, path in articles.items() for ext in ('.md', '.html')}
+    graph = {}
+    for slug, path in articles.items():
+        page = base + quote(path[:-3] + '.html')
+        source = (template / path).read_text(encoding='utf-8')
+        _, body = article_metadata(fill(source, cfg, markdown=True))
+        links = BodyAnchors()
+        links.feed(md_to_html(body))
+        links.close()
+        graph[slug] = {}
+        for href in sorted(links.hrefs):
+            parsed = urlsplit(urljoin(page, href))
+            if parsed.scheme not in ('https', 'http') or origin(parsed) != site_origin:
+                continue
+            target = targets.get(unquote(parsed.path))
+            if target and target != slug:
+                graph[slug].setdefault(target, []).append(href)
+
+    if start is not None:
+        paths = {start: [start]}
+        queue = deque([start])
+        while queue:
+            source = queue.popleft()
+            for target in sorted(graph[source]):
+                if target not in paths:
+                    paths[target] = paths[source] + [target]
+                    queue.append(target)
+        return {'version': 1, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
+
+    retired = set(withdraw)
+    repairs = [{'source': source, 'target': target, 'hrefs': graph[source][target]}
+               for source in sorted(set(articles) - retired)
+               for target in sorted(graph[source].keys() & retired)]
+    return {'version': 1, 'withdraw': sorted(retired), 'repairs': repairs}
+
+
+def show_links(report):
+    if 'paths' in report:
+        for path in report['paths'].values():
+            print(' -> '.join(path))
+        for slug in report['unreachable']:
+            print('No body-link path to ' + slug)
+    else:
+        print('%d article pairs need repair' % len(report['repairs']))
+        for row in report['repairs']:
+            print(row['source'] + ' -> ' + row['target'] + ' via ' + ', '.join(row['hrefs']))
+
+
 def main(argv=None):
     configure()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -142,8 +220,20 @@ def main(argv=None):
     queue.add_argument('--as-of', required=True, help='reference date (YYYY-MM-DD)')
     queue.add_argument('--days', type=int, required=True, help='minimum age in days, inclusive')
     queue.add_argument('--json', action='store_true')
+    links = commands.add_parser('links', help='trace published article links or plan withdrawals')
+    mode = links.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--from', dest='start', metavar='SLUG', help='trace shortest body-link paths')
+    mode.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
+    links.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'links':
+            report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw)
+            if args.json:
+                dump_json(report)
+            else:
+                show_links(report)
+            return 0
         if args.command == 'maintenance':
             report = maintenance(ROOT / 'template', load_config(), args.as_of, args.days)
             if args.json:
