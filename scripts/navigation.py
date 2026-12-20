@@ -54,7 +54,7 @@ def routes(edges, start):
     return parents, depth
 
 
-def inspect(root, start="index.html", target=None):
+def _inspect(root, start, target):
     root = Path(root)
     if is_link_like(root) or not root.is_dir():
         raise ValueError("site must be a real build directory")
@@ -123,7 +123,7 @@ def inspect(root, start="index.html", target=None):
                 path_to.append(cursor)
                 cursor = parents[cursor]
             path_to.reverse()
-    return {"entry": start, "target": target, "shortestPath": path_to,
+    return own, {"entry": start, "target": target, "shortestPath": path_to,
             "pages": [{"path": n, "title": docs[n].title, "outbound": sorted(edges[n]),
                        "backlinks": sorted(backlinks[n]), "clickDepth": depth.get(n)} for n in docs],
             "unreachable": sorted(set(docs) - set(depth)),
@@ -133,6 +133,44 @@ def inspect(root, start="index.html", target=None):
             "duplicateTitles": [v for _, v in sorted(titles.items()) if len(v) > 1],
             "broken": [{"from": n, "href": h, "reason": e} for n, h, e in sorted(broken)],
             "externalOrigins": {h: sorted(v) for h, v in sorted(sources.items())}}
+
+
+def inspect(root, start="index.html", target=None):
+    return _inspect(root, start, target)[1]
+
+
+def link_impact(report, baseline=None, closed=()):
+    """Contrast shortest reading paths, ignoring pre-existing unreachable pages."""
+    def graph(data):
+        return {page["path"]: set(page["outbound"]) for page in data["pages"]}
+
+    def path(parents, name):
+        chain = []
+        while name is not None:
+            chain.append(name)
+            name = parents[name]
+        return list(reversed(chain))
+
+    start = report["entry"]
+    old = graph(baseline or report)
+    excluded = set(closed)
+    if len(excluded) != len(closed) or start in excluded or not excluded <= old.keys():
+        raise ValueError("close distinct, known HTML pages other than the entry")
+    new = {name: dests - excluded for name, dests in graph(report).items() if name not in excluded}
+    previous, before = routes(old, start)
+    current, after = routes(new, start)
+    impact = {"added": sorted(new.keys() - old.keys()), "removed": sorted(old.keys() - new.keys()),
+              "stranded": [], "detours": [], "recovered": []}
+    for name in sorted(old.keys() & new.keys()):
+        if name not in before:
+            if name in after:
+                impact["recovered"].append(name)
+        elif name not in after:
+            impact["stranded"].append({"path": name, "before": path(previous, name)})
+        elif after[name] > before[name]:
+            impact["detours"].append({"path": name, "before": path(previous, name),
+                                      "after": path(current, name)})
+    return impact
 
 
 def dot(report):
@@ -151,16 +189,39 @@ def main(argv=None):
     parser.add_argument("site", type=Path)
     parser.add_argument("--from", dest="start", default="index.html")
     parser.add_argument("--to", dest="target")
+    parser.add_argument("--baseline", type=Path, action="append", help="compare navigation with an earlier local build")
+    parser.add_argument("--close", action="append", help="model temporary removal of this HTML path")
     parser.add_argument("--format", choices=("json", "dot"), default="json")
     parser.add_argument("--fail-on", action="append", choices=("broken", "unreachable", "orphans", "deadEnds",
-                        "duplicateTitles", "missingTitles"), default=[])
+                        "duplicateTitles", "missingTitles", "regressions"), default=[])
     args = parser.parse_args(argv)
     try:
-        report = inspect(args.site, args.start, args.target)
+        if args.baseline and len(args.baseline) != 1:
+            raise ValueError("choose one baseline")
+        if args.baseline and args.close:
+            raise ValueError("choose either --baseline or --close")
+        own, report = _inspect(args.site, args.start, args.target)
+        if args.baseline or args.close:
+            if args.format != "json":
+                raise ValueError("navigation comparisons require JSON output")
+            prior = None
+            if args.baseline:
+                other, prior = _inspect(args.baseline[0], args.start, None)
+                if other != own:
+                    raise ValueError("baseline and site must share the same origin")
+            report["impact"] = link_impact(report, prior, args.close or [])
+        elif "regressions" in args.fail_on:
+            raise ValueError("choose --baseline or --close to check for regressions")
     except (ValueError, OSError, TypeError) as exc:
         parser.exit(1, "Navigation audit failed: %s\n" % exc)
     print(dot(report) if args.format == "dot" else json.dumps(report, indent=2, ensure_ascii=True))
-    return 2 if any(report[key] for key in args.fail_on) else 0
+    for key in args.fail_on:
+        if key == "regressions":
+            if report["impact"]["stranded"] or report["impact"]["detours"]:
+                return 2
+        elif report[key]:
+            return 2
+    return 0
 
 
 if __name__ == "__main__":
