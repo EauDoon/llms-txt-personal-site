@@ -83,3 +83,28 @@ class ReviewCheckTests(unittest.TestCase):
                         review_candidate(template, site, cfg)
                 self.assertEqual(snapshot(site), before)
                 self.assertFalse(list(root.glob('.site-review-*')))
+
+
+class ContinuityTests(unittest.TestCase):
+    def test_bookmarks_are_case_sensitive_encoded_and_scoped_to_pages(self):
+        from review_build import continuity_report
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder) / "old", Path(folder) / "new"
+            old.mkdir()
+            new.mkdir()
+            filename = "some page.html"
+            (old / filename).write_text('<p id="X/Y"></p><p id="keep"></p><p id="legacy"></p><p id="moved"></p><!-- <i id="fake"> -->')
+            (new / filename).write_text('<p id="x/Y"></p><p id="keep"></p><a name="legacy"></a><template><i id="moved"></i></template>')
+            changes = continuity_report(old, new, [], [{"path": filename}], [])
+            self.assertEqual(changes["lostBookmarks"], ["/some%20page.html#X%2FY", "/some%20page.html#moved"])
+
+    def test_exact_and_ambiguous_relocations_exclude_changed_bytes(self):
+        from review_build import continuity_report
+        def rows(*items):
+            return [{"path": p, "sha256": h} for p, h in items]
+        removed = rows(("a", "1"), ("b", "2"), ("c", "3"), ("e", "5"), ("f", "5"))
+        added = rows(("x", "1"), ("y", "2"), ("z", "2"), ("d", "4"), ("g", "5"))
+        changes = continuity_report(None, None, added, [], removed)
+        self.assertEqual(changes["exactMoves"], [{"from": "a", "to": "x"}])
+        self.assertEqual(changes["ambiguousMoves"], [{"from": ["b"], "to": ["y", "z"]},
+                                                     {"from": ["e", "f"], "to": ["g"]}])
