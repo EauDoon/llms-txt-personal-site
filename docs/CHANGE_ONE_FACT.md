@@ -58,13 +58,25 @@ Include all remaining IDs. Keep answer files outside the published directory.
 ```sh
 python scripts/score_identity_eval.py --answers current.json
 python scripts/score_identity_eval.py --answers current.json --compare-to earlier.json
+python scripts/score_identity_eval.py --answers current.json --compare-to earlier.json --fail-on-new-errors
+python scripts/score_identity_eval.py --answers current.json --diagnose-sources site
 ```
 
 Both sets are scored against the same current questions and configuration.
 The comparison names questions that recovered or regressed even if the total
 stayed the same. Missing phrases and contradictions appear by question.
-Exit 0 means every current answer passed, 1 means at least one failed, and
+By default, exit 0 means every current answer passed, 1 means at least one failed, and
 2 signals invalid input. The scorer never calls an assistant or saves a run.
+
+With `--fail-on-new-errors`, exit 1 means a required phrase went missing or
+a new contradiction appeared, even on a question that already failed. See
+`newErrors` for the exact items. An unchanged failure exits 0 in this mode.
+The full `passed` field still describes all current answers.
+
+Use `--diagnose-sources` to check a local build alongside the answers.
+`diagnostics` separates facts absent from the answer, its named sources or
+both. It lists missing files and points to the files containing omitted facts.
+Source gaps alone leave the answer exit status unchanged.
 
 ## Check the evidence after rebuilding
 

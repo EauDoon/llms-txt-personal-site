@@ -284,6 +284,41 @@ class IdentityEvalTests(unittest.TestCase):
         return " ".join(value.casefold().split())
 
 
+    def test_scoring_keeps_sources_separate_from_answer_omissions_and_new_errors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build = root / "build"
+            build.mkdir()
+            data, before, after = (root / name for name in ("data.json", "old.json", "new.json"))
+            data.write_text(json.dumps({"questions": [{
+                "id": "bio", "question": "What?", "gold_answer": "red blue green",
+                "source_files": ["site/story.md", "missing.md"], "must_include": ["red", "blue", "green"],
+                "must_not_match": ["orange[0-9]"]}]}))
+            (build / "story.md").write_text("RED")
+            (build / "unrelated.md").write_text("green blue")
+            before.write_text('{"bio":"red"}')
+            after.write_text('{"bio":"blue orange7"}')
+            args = ["--data", str(data), "--answers", str(after)]
+            compare = ["--compare-to", str(before), "--fail-on-new-errors"]
+            diagnose = ["--diagnose-sources", str(build)]
+            result = run_scorer(*args, *compare, *diagnose)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["comparison"]["regressed"], [])
+            self.assertEqual(report["newErrors"], [{"question_id": "bio", "missing": ["red"],
+                                                    "contradictions": ["orange[0-9]"]}])
+            self.assertEqual(report["diagnostics"], [{"question_id": "bio", "missingFiles": ["missing.md"],
+                "missingFromAnswer": [{"phrase": "red", "files": ["story.md"]}],
+                "missingFromSources": ["blue"], "missingFromBoth": ["green"]}])
+            before.write_bytes(after.read_bytes())
+            same = run_scorer(*args, *compare)
+            self.assertEqual(same.returncode, 0)
+            self.assertFalse(json.loads(same.stdout)["passed"])
+            before.write_text("{}")
+            for extra in (compare, ["--fail-on-new-errors"], diagnose * 2, ["--diagnose-sources", str(data)]):
+                failed = run_scorer(*args, *extra)
+                self.assertEqual((failed.returncode, failed.stdout), (2, ""))
+
     def test_audit_uses_named_files_and_filled_phrases(self):
         args = ["--config", str(EXAMPLE_CONFIG_PATH), "--audit-sources"]
         base = run_scorer(*args, str(ROOT / "example"))
