@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Preserve deliberate line breaks in article prose, quotations and lists. Render parenthesized steps and plus-sign bullets as nested lists.
+
 - Resolve relative links against the first HTML base URL and recognize legacy named anchors, top-of-page links and text fragment directives in navigation and artifact checks.
 
 - Catch new missing facts and contradictions in answers that already failed, and separate answer omissions from gaps in the named build files.

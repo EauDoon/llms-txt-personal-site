@@ -22,7 +22,7 @@ from build_sitemap import validate_last_updated
 
 WRITING_INDEX_BEGIN = "<!-- BEGIN GENERATED WRITING INDEX -->"
 WRITING_INDEX_END = "<!-- END GENERATED WRITING INDEX -->"
-INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 CHARACTER_REFERENCE = re.compile(r'&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);')
 
 
@@ -31,7 +31,7 @@ def inline_parts(text):
     position = 0
     for match in INLINE_CODE.finditer(text):
         yield False, text[position:match.start()]
-        yield True, match[2]
+        yield True, match[2].replace("\n", " ")
         position = match.end()
     yield False, text[position:]
 
@@ -241,7 +241,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
     md = strip_guidance_comments(md)
     lines = md.split("\n")
     out, i = [], 0
-    marker_line = re.compile(r"^(\s*)([-*]|\d+\.)\s+(\S.*)$")
+    marker_line = re.compile(r"^(\s*)([-*+]|\d+\.|\d{1,9}\))\s+(\S.*)$")
     # Every open list keeps its last item open to contain any sublists.
     # Each level records the current item's text column and marker kind.
     lists = []
@@ -249,7 +249,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
     def close_list():
         _, kind = lists.pop()
         out[-1] += "</li>"
-        out.append("</ol>" if kind == "." else "</ul>")
+        out.append("</ol>" if kind in ".)" else "</ul>")
 
     def close():
         while lists:
@@ -333,7 +333,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 return hold("%s (%s)" % (alt, escaped_target))
             src = escaped_target if target == raw else html.escape(target, quote=True)
             # Apply the prose rules while literal code and entities are still held.
-            alt = re.sub(r"</?(?:strong|em)>", "", emphasis(alt))
+            alt = re.sub(r"</?(?:strong|em)>", "", emphasis(alt)).replace("\n", " ")
             return hold('<img src="%s" alt="%s">' % (src, alt))
         # One level of parentheses is part of the destination. Cutting at the
         # first ")" turns https://en.wikipedia.org/wiki/Foo_(bar) into a path
@@ -389,7 +389,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
             s = s.replace(placeholder, rendered)
         for marker, code in literal_code:
             s = s.replace(marker, code)
-        return restore_entities(s)
+        return restore_entities(s.replace("\n", "<br>"))
 
     def table_cells(row):
         # Only an odd run of backslashes escapes a pipe, including at row end.
@@ -421,9 +421,24 @@ def _render_markdown(md, *, closed_url_underscores=None):
         header = table_cells(lines[index].strip())
         return header if len(header) == len(rules) else None
 
+    def flow(rows):
+        # Decide breaks only between lines in this block. A final marker
+        # cannot insert an extra line before a list, heading or blank line.
+        parts = []
+        for row in rows[:-1]:
+            value = row.strip()
+            if row.endswith("  "):
+                parts.append(value + "\n")
+            elif row.endswith("\\") and (len(row) - len(row.rstrip("\\"))) % 2:
+                parts.append(value[:-1] + "\n")
+            else:
+                parts.append(value + " ")
+        parts.append(rows[-1].strip())
+        return inline("".join(parts))
+
     def list_item(match):
         nonlocal i
-        spaces, marker, text = match.groups()
+        spaces, marker, _ = match.groups()
         indent = len(spaces.expandtabs(4))
         column = len(match.string[:match.start(3)].expandtabs(4))
         kind = marker[-1]
@@ -437,7 +452,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
             _, previous = lists[-1]
             # As before, changing bullet style starts a separate list
             # after a blank line. Switching to or from numbers always does.
-            new_list = kind != previous and ("." in (previous, kind) or not lines[i - 1].strip())
+            new_list = kind != previous and (previous in ".)" or kind in ".)" or not lines[i - 1].strip())
             if new_list:
                 close_list()
             else:
@@ -445,7 +460,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 lists.pop()
 
         if new_list:
-            if kind == ".":
+            if kind in ".)":
                 # A resumed ordered list keeps its number. Nine digits is
                 # the CommonMark limit.
                 number = marker[:-1].lstrip("0") or "0"
@@ -454,16 +469,16 @@ def _render_markdown(md, *, closed_url_underscores=None):
             else:
                 out.append("<ul>")
         lists.append((column, kind))
-        buf = [text]
+        buf = [lines[i][match.start(3):]]
         i += 1
         while i < len(lines):
             line, stripped = lines[i], lines[i].strip()
             if (not stripped or not line[0].isspace()
-                    or re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", stripped)):
+                    or re.match(r"^(#{1,6}\s|[-*+]\s|\d+\.\s|\d{1,9}\)\s|\||>|`{3,}|~{3,}|---$)", stripped)):
                 break
-            buf.append(stripped)
+            buf.append(line)
             i += 1
-        out.append("<li>%s" % inline(" ".join(buf)))
+        out.append("<li>%s" % flow(buf))
 
     while i < len(lines):
         ln = lines[i]
@@ -509,7 +524,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 level = prefix[0].count(">") if prefix else 0
                 text = line[prefix.end():] if prefix else ""
                 if paragraph and (level != depth or not text):
-                    quote.append("<p>%s</p>" % inline(" ".join(paragraph)))
+                    quote.append("<p>%s</p>" % flow(paragraph))
                     paragraph.clear()
                 quote.append("<blockquote>" * (level - depth) if level > depth
                              else "</blockquote>" * (depth - level))
@@ -517,7 +532,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
                     break
                 depth = level
                 if text:
-                    paragraph.append(text)
+                    paragraph.append(lines[i].lstrip()[prefix.end():])
                 i += 1
             out.append("".join(quote))
             continue
@@ -530,7 +545,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
             i += 2
             while i < len(lines):
                 row = lines[i].strip()
-                if "|" not in row or re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|>|`{3,}|~{3,})", row):
+                if "|" not in row or re.match(r"^(#{1,6}\s|[-*+]\s|\d+\.\s|\d{1,9}\)\s|>|`{3,}|~{3,})", row):
                     break
                 cells = table_cells(row)
                 if not row.startswith("|") and len(cells) == 1:
@@ -555,15 +570,15 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 tag = "h1" if lines[i].lstrip().startswith("=") else "h2"
                 i += 1
                 break
-            if re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
+            if re.match(r"^(#{1,6}\s|[-*+]\s|\d+\.\s|\d{1,9}\)\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
                 break
-            buf.append(lines[i].strip()); i += 1
+            buf.append(lines[i]); i += 1
         # A reserved block prefix is not necessarily a valid block. Consume it
         # as literal paragraph text when none of the block parsers matched so
         # malformed table or quote-like prose cannot stall the renderer.
         if not buf:
             buf.append(s); i += 1
-        out.append("<%s>%s</%s>" % (tag, inline(" ".join(buf)), tag))
+        out.append("<%s>%s</%s>" % (tag, flow(buf), tag))
 
     close()
     return "\n".join(out)
@@ -591,6 +606,8 @@ def _rendered_display(content, *, prose_only=False, exclude_headings=False):
                 self.in_heading = True
             if prose_only and tag == "p":
                 self.image_paragraph = len(self.parts)
+            if tag == "br" and self.skip_block is None:
+                self.parts.append("\n")
             if tag == "img":
                 alt = dict(attrs).get("alt") or ""
                 if self.skip_block is None:
