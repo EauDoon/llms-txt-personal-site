@@ -83,7 +83,10 @@
     if (mode) saveState(mode);
     if (!indexed) return;
     const text = query.value.slice(0, 200);
-    const tokens = Array.from(text.matchAll(/"([^"]*)"?|([^\s"]+)/g), match => {
+    // Paired typographic quotes occupy the same number of code units as
+    // straight ones, so recovery can still slice the original query.
+    const phrased = text.replace(/“([^”"]*)”|«([^»"]*)»/gu, (_, curved, angled) => '"' + (curved ?? angled) + '"');
+    const tokens = Array.from(phrased.matchAll(/"([^"]*)"?|([^\s"]+)/g), match => {
       const label = (match[1] ?? match[2]).trim();
       return { label, term: normalize(label), start: match.index, end: match.index + match[0].length };
     }).filter(token => token.term);
@@ -167,20 +170,42 @@
         }
         recoveryHint = "No pages match these filters. Keep your search and change the filters below.";
       } else if (terms.length > 1) {
-        // A page can contribute to just one suggestion. Stop at its second miss.
+        // Count exact one-term omissions separately from omissions that
+        // also need one filter lifted. Prefer a single change when possible.
         const counts = terms.map(() => 0);
+        const clearType = terms.map(() => 0);
+        const clearTopic = terms.map(() => 0);
         for (const record of indexed) {
-          if (!matchesType(record) || !matchesTopic(record)) continue;
+          const wrongType = !matchesType(record), wrongTopic = !matchesTopic(record);
+          if (wrongType && wrongTopic) continue;
           const first = terms.findIndex(term => !contains(record, term));
-          if (terms.every((term, i) => i <= first || contains(record, term))) counts[first]++;
+          if (first < 0 || !terms.every((term, i) => i <= first || contains(record, term))) continue;
+          const group = wrongType ? clearType : wrongTopic ? clearTopic : counts;
+          group[first]++;
         }
+        const single = counts.some(Boolean);
         tokens.forEach(({ label, start, end }, i) => {
-          offer(`Remove “${label}”`, counts[i], query, () => {
+          const remove = () => {
             // Separate adjacent words even when the removed phrase had no surrounding spaces.
             query.value = [text.slice(0, start).trimEnd(), text.slice(end).trimStart()].join(" ").trim();
-          });
+          };
+          if (single) {
+            offer(`Remove “${label}”`, counts[i], query, remove);
+          } else {
+            offer(`Remove “${label}” and clear page type`, clearType[i], query, () => {
+              remove();
+              type.value = "";
+            });
+            offer(`Remove “${label}” and clear topic`, clearTopic[i], query, () => {
+              remove();
+              topic.value = "";
+            });
+          }
         });
-        if (counts.some(Boolean)) recoveryHint = "No pages match. Remove one search term below to see results.";
+        if (single) recoveryHint = "No pages match. Remove one search term below to see results.";
+        else if (clearType.some(Boolean) || clearTopic.some(Boolean)) {
+          recoveryHint = "No pages match. Remove a term and clear one filter below to see results.";
+        }
       }
     }
     if (recovery) recovery.hidden = !recoveryHint;
