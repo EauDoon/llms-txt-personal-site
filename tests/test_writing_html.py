@@ -9,10 +9,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from build_writing_html import md_to_html, page_description, render_page, run
+from build_writing_html import markdown_display, md_to_html, page_description, render_page, run
 
 
 class WritingHtmlTests(unittest.TestCase):
+    def test_hard_breaks_in_prose_lists_and_quotes(self):
+        source = "West  \nEast\\\nSouth\nNorth  \n\n> One  \n> Two\n\n+ A  \n  B"
+        self.assertEqual(md_to_html(source),
+                         "<p>West<br>East<br>South North</p>\n<blockquote><p>One<br>Two</p></blockquote>"
+                         "\n<ul>\n<li>A<br>B</li>\n</ul>")
+        self.assertIn("West\nEast\nSouth North", markdown_display(source)[0])
+        self.assertEqual(md_to_html("One\\\\\nTwo"), "<p>One\\\\ Two</p>")
+        self.assertEqual(md_to_html("~~~\n1) Keep  \n+ this\n~~~"), "<pre><code>1) Keep  \n+ this</code></pre>")
+        self.assertEqual(md_to_html("\x60one  \ntwo\x60"), "<p><code>one two</code></p>")
+
+    def test_parenthesized_steps_keep_nested_bullets_and_numbering(self):
+        source = "Intro\n10) Exit\n    + Left\n    + Right\n11) Arrive\n1. Restart"
+        self.assertEqual(md_to_html(source), '<p>Intro</p>\n<ol start="10">\n<li>Exit\n<ul>\n'
+                         '<li>Left</li>\n<li>Right</li>\n</ul></li>\n<li>Arrive</li>\n</ol>\n'
+                         '<ol>\n<li>Restart</li>\n</ol>')
+        self.assertEqual(md_to_html("2)nd +3\n+4 days"), "<p>2)nd +3 +4 days</p>")
+        self.assertEqual(md_to_html("1234567890) year"), "<p>1234567890) year</p>")
+
     def test_underlined_headings_keep_prose_and_separate_rules_distinct(self):
         source = "Day one\n===\n\nFirst\nstop\n---\nThe bridge opens at noon. Buses follow.\n\n---\n\n~~~\nSample\n===\n~~~"
         page = render_page("notes", source, {"FULL_NAME": "Sample", "LAST_UPDATED": "2026-01-01"})

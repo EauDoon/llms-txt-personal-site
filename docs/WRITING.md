@@ -66,7 +66,9 @@ You can omit the outside pipes in a table. For example, write `Route | Stops`, t
 
 To leave a table cell empty, put two pipes next to each other. Under `|Mon|Tue|Wed|`, the row `||Clinic|Lab|` leaves Monday blank and places Clinic on Tuesday and Lab on Wednesday. To include a literal pipe in a cell, escape it with a backslash. The row `|North\|West|Walk|Rest|` places “North|West” in the first cell.
 
-To put a checklist under a numbered step, indent the child markers to line up with the first word of the step. Use three spaces under `1. ` and four under `10. `. Return to the original column for the next step. This works with `-`, `*` and numbered items, including another list inside a substep.
+For addresses or verse, end a line with two spaces or one backslash to start a new line within the same paragraph, list item or quote. Ordinary wrapped lines still join with a space.
+
+To put a checklist under a numbered step, indent the child markers to line up with the first word of the step. Use three spaces under `1. ` and four under `10. `. Return to the original column for the next step. This works with `-`, `*` and plus-sign bullets. Numbered items may use a period or a closing parenthesis, including another list inside a substep.
 
 ```md
 1. Prepare the release
