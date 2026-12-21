@@ -17,7 +17,7 @@ import json
 import os
 import re
 from html.parser import HTMLParser
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from build_sitemap import validate_last_updated
 
 WRITING_INDEX_BEGIN = "<!-- BEGIN GENERATED WRITING INDEX -->"
@@ -675,13 +675,14 @@ def first_sentence(text):
 
     A period inside an email or hostname is not a boundary: the next word
     there is lowercase. A new sentence in this site's prose starts with a
-    capital letter. A closing quote or parenthesis can sit between the stop
+    capital letter. Full-width sentence marks can end a sentence without
+    intervening whitespace. A closing quote or parenthesis can sit between the stop
     and that next sentence, as in `now." Then` or `final. (See`.
     """
     text = " ".join(text.split())
     # Keep the stop and any closing quote or parenthesis. Splitting on that
     # closer would publish `now.` and drop the quote that belongs to it.
-    match = re.search(r'(?<=[.!?])[\'")\]]*(?=\s+[A-Z("])', text)
+    match = re.search(r"""(?<=[.!?])['")\]]*(?=\s+[A-Z("])|[。！？]+[’”」』）】》"']*""", text)
     return text[:match.end()] if match else text
 
 
@@ -829,6 +830,7 @@ def article_outline(content):
     """Add stable unique fragment IDs to rendered headings, excluding code."""
     used = {"main-content"}
     entries = []
+    local_targets = {}
     def heading(match):
         level, label = match.groups()
         # Keep old bookmarks stable even when an image names the heading.
@@ -838,12 +840,28 @@ def article_outline(content):
         while identifier in used:
             identifier = "%s-%d" % (base, suffix); suffix += 1
         used.add(identifier)
+        # A translated heading can have an ASCII bookmark like "section".
+        # Keep that bookmark. Only redirect an exact, unambiguous local label.
+        name = plain.strip()
+        if not name.isascii():
+            local_targets[name] = identifier if name not in local_targets else None
         if level != "1":
             title = _rendered_display(_plain_image_codes(label))[0] if "<img " in label else plain
             title = title.strip() or "Section %d" % (len(entries) + 1)
             entries.append('<li><a href="#%s">%s</a></li>' % (identifier, html.escape(title)))
         return '<h%s id="%s">%s</h%s>' % (level, identifier, label, level)
     content = re.sub(r"<h([1-6])>(.*?)</h\1>", heading, content)
+
+    def local_link(match):
+        try:
+            name = unquote(html.unescape(match[1]), errors="strict")
+        except UnicodeDecodeError:
+            return match[0]
+        target = local_targets.get(name)
+        return '<a href="#%s">' % target if target else match[0]
+
+    if local_targets:
+        content = re.sub(r'<a href="#([^"]+)">', local_link, content)
     content = content.replace("<table>", '<div class="table-scroll" role="region" aria-label="Article table" tabindex="0"><table>')
     content = content.replace("</table>", "</table></div>")
     outline = '<nav class="outline" aria-label="On this page"><p>On this page</p><ul>%s</ul></nav>' % "".join(entries) if entries else ""
