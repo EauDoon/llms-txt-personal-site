@@ -80,3 +80,36 @@ class NavigationTest(unittest.TestCase):
         for invalid in [["b.html", "b.html"], ["none"], ["index.html"]]:
             with self.assertRaises(ValueError):
                 link_impact(report, closed=invalid)
+
+    def test_reject_only_new_broken_links(self):
+        from shutil import copytree
+        with tempfile.TemporaryDirectory() as work:
+            old = copytree(self.root, Path(work) / "prior")
+            cli = [sys.executable, str(ROOT / "scripts/navigation.py"), str(self.root), "--fail-on", "newBroken"]
+            self.assertEqual(subprocess.run(cli, capture_output=True).returncode, 1)
+            cli.extend(["--baseline", str(old)])
+            self.assertEqual(subprocess.run(cli, capture_output=True).returncode, 0)
+            path = self.root / "index.html"
+            path.write_text(path.read_text() + '<a href="b.html#gone">old bookmark</a>')
+            result = subprocess.run(cli, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(json.loads(result.stdout)["newBroken"],
+                             [{"from": "index.html", "href": "b.html#gone", "reason": "missing fragment"}])
+
+    def test_island_bridges_include_orphan_cycles_and_ignore_shared_descendants(self):
+        from navigation import repair_islands
+        for name, links in {"a": ["z"], "z": ["a", "shared"], "shared": [], "d": ["shared"]}.items():
+            (self.root / (name + ".html")).write_text("".join(f'<a href="{p}.html">{p}</a>' for p in links))
+        plan = repair_islands(inspect(self.root))
+        self.assertEqual(plan, {"minimumLinks": 3, "chooseOneFromEach":
+                                [["a.html", "z.html"], ["d.html"], ["orphan.html"]]})
+        with (self.root / "index.html").open("a") as f:
+            for group in plan["chooseOneFromEach"]:
+                f.write(f'<a href="{group[-1]}">entry</a>')
+        self.assertEqual(repair_islands(inspect(self.root))["minimumLinks"], 0)
+
+    def test_long_island_chain(self):
+        from navigation import repair_islands
+        pages = [{"path": str(i), "outbound": [str(i + 1)]} for i in range(1500)]
+        self.assertEqual(repair_islands({"pages": pages, "unreachable": [row["path"] for row in pages]})
+                         ["chooseOneFromEach"], [["0"]])
