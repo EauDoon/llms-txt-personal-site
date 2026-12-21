@@ -11,6 +11,42 @@ from check_artifacts import audit
 
 
 class NavigationTest(unittest.TestCase):
+    def check_output(self, pages):
+        from build_inventory import inventory
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, text in pages.items():
+                path = root / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            manifest = dict(version=1, site="https://example.org/", files=inventory(root))
+            (root / "content-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            return inspect(root), audit(root)
+
+    def test_first_base_href_controls_navigation_and_resource_resolution(self):
+        root = ('<base target="_self"><base href="./notes/"><base href="/other/">'
+                '<a href="read.html">Read</a><img src="image.png">')
+        report, errors = self.check_output({"index.html": root, "notes/read.html": "", "notes/image.png": "sample"})
+        self.assertEqual(errors, [])
+        self.assertEqual(report["unreachable"], [])
+        self.assertEqual(report["broken"], [])
+        external = '<base href="https://remote.example/"><a href="read.html">Read</a>'
+        report, errors = self.check_output({"index.html": external, "read.html": ""})
+        self.assertEqual(errors, [])
+        self.assertEqual(report["externalOrigins"], {"https://remote.example": ["index.html"]})
+        self.assertEqual(report["unreachable"], ["read.html"])
+
+    def test_bookmarks_support_named_anchors_top_and_directives_without_masking_missing_ids(self):
+        links = ["old%20name", "ToP", "intro:~:text=words", ":~:text=words", "abc%3A~%3Adef"]
+        pages = {"other.html": '<a name="old name"></a><p id="intro">words</p><b id="abc:~:def"></b><div name="gone"></div>'}
+        pages["index.html"] = "".join(f'<a href="other.html#{key}">read</a>' for key in links)
+        report, errors = self.check_output(pages)
+        self.assertEqual((report["broken"], errors), ([], []))
+        pages["index.html"] += '<a href="other.html#gone">bad</a><a href="other.html#lost:~:text=words">bad</a>'
+        report, errors = self.check_output(pages)
+        self.assertEqual(len(report["broken"]), 2)
+        self.assertEqual(len(errors), 2)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
