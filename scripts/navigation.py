@@ -173,6 +173,54 @@ def link_impact(report, baseline=None, closed=()):
     return impact
 
 
+def repair_islands(report):
+    """One entry link per source component of the unreachable graph is necessary and sufficient."""
+    missing = set(report["unreachable"])
+    edges = {row["path"]: [p for p in row["outbound"] if p in missing]
+             for row in report["pages"] if row["path"] in missing}
+    reverse = defaultdict(list)
+    for source, targets in edges.items():
+        for target in targets:
+            reverse[target].append(source)
+
+    # Iterative finishing order also handles chains longer than the Python recursion limit.
+    seen, order = set(), []
+    for root in edges:
+        if root in seen:
+            continue
+        seen.add(root)
+        stack = [(root, iter(edges[root]))]
+        while stack:
+            page, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                order.append(page)
+                stack.pop()
+            elif child not in seen:
+                seen.add(child)
+                stack.append((child, iter(edges[child])))
+
+    groups = []
+    while order:
+        root = order.pop()
+        if root not in seen:
+            continue
+        seen.remove(root)
+        group, pending = {root}, [root]
+        incoming = False
+        while pending:
+            for source in reverse[pending.pop()]:
+                if source in seen:
+                    seen.remove(source)
+                    group.add(source)
+                    pending.append(source)
+                elif source not in group:
+                    incoming = True
+        if not incoming:
+            groups.append(sorted(group))
+    return {"minimumLinks": len(groups), "chooseOneFromEach": sorted(groups)}
+
+
 def dot(report):
     lines = ["digraph navigation {"]
     for row in report["pages"]:
@@ -191,16 +239,23 @@ def main(argv=None):
     parser.add_argument("--to", dest="target")
     parser.add_argument("--baseline", type=Path, action="append", help="compare navigation with an earlier local build")
     parser.add_argument("--close", action="append", help="model temporary removal of this HTML path")
+    parser.add_argument("--repair-islands", action="store_true", help="find the fewest links needed to reach all HTML pages")
     parser.add_argument("--format", choices=("json", "dot"), default="json")
     parser.add_argument("--fail-on", action="append", choices=("broken", "unreachable", "orphans", "deadEnds",
-                        "duplicateTitles", "missingTitles", "regressions"), default=[])
+                        "duplicateTitles", "missingTitles", "regressions", "newBroken"), default=[])
     args = parser.parse_args(argv)
     try:
+        if "newBroken" in args.fail_on and not args.baseline:
+            raise ValueError("choose --baseline to check for new broken links")
+        if args.repair_islands and (args.format != "json" or args.close):
+            raise ValueError("repair planning requires JSON and the current build without closures")
         if args.baseline and len(args.baseline) != 1:
             raise ValueError("choose one baseline")
         if args.baseline and args.close:
             raise ValueError("choose either --baseline or --close")
         own, report = _inspect(args.site, args.start, args.target)
+        if args.repair_islands:
+            report["repair"] = repair_islands(report)
         if args.baseline or args.close:
             if args.format != "json":
                 raise ValueError("navigation comparisons require JSON output")
@@ -209,6 +264,8 @@ def main(argv=None):
                 other, prior = _inspect(args.baseline[0], args.start, None)
                 if other != own:
                     raise ValueError("baseline and site must share the same origin")
+                known = {(row["from"], row["href"]) for row in prior["broken"]}
+                report["newBroken"] = [row for row in report["broken"] if (row["from"], row["href"]) not in known]
             report["impact"] = link_impact(report, prior, args.close or [])
         elif "regressions" in args.fail_on:
             raise ValueError("choose --baseline or --close to check for regressions")
