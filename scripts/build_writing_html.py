@@ -395,12 +395,20 @@ def _render_markdown(md, *, closed_url_underscores=None):
         # Only an odd run of backslashes escapes a pipe, including at row end.
         cells, cell = [], []
         backslashes = 0
-        for char in row.removeprefix("|"):
-            if char == "|" and backslashes % 2 == 0:
+        # A literal pipe within a complete code span belongs to that cell.
+        # Unmatched backticks must not swallow a real column boundary.
+        row = row.removeprefix("|")
+        spans = iter(INLINE_CODE.finditer(row))
+        span = next(spans, None)
+        for index, char in enumerate(row):
+            if span and index == span.end():
+                span = next(spans, None)
+            in_code = span is not None and span.start() <= index
+            if char == "|" and backslashes % 2 == 0 and not in_code:
                 cells.append("".join(cell).strip())
                 cell.clear()
             else:
-                if char == "|":
+                if char == "|" and backslashes % 2:
                     cell.pop()  # Remove the escape before inline formatting.
                 cell.append(char)
             backslashes = backslashes + 1 if char == "\\" else 0
@@ -518,21 +526,34 @@ def _render_markdown(md, *, closed_url_underscores=None):
             close()
             quote, paragraph = [], []
             depth = 0
+            has_list = False
             while True:
                 line = lines[i].strip() if i < len(lines) else ""
                 prefix = re.match(r"(?:>(?:[ \t]+|$))+", line)
                 level = prefix[0].count(">") if prefix else 0
                 text = line[prefix.end():] if prefix else ""
-                if paragraph and (level != depth or not text):
-                    quote.append("<p>%s</p>" % flow(paragraph))
+                if paragraph and (level != depth or (not text and not has_list)):
+                    if has_list:
+                        # The prefix already consumed all reply markers. Reuse
+                        # the list parser at this depth, including blank lines.
+                        quote.append(_render_markdown("\n".join(paragraph),
+                                                      closed_url_underscores=closed_url_underscores))
+                    else:
+                        quote.append("<p>%s</p>" % flow(paragraph))
                     paragraph.clear()
+                    has_list = False
                 quote.append("<blockquote>" * (level - depth) if level > depth
                              else "</blockquote>" * (depth - level))
                 if not level:
                     break
                 depth = level
-                if text:
-                    paragraph.append(lines[i].lstrip()[prefix.end():])
+                if text or has_list:
+                    # Strip just one space after the final marker so nested
+                    # items retain their indentation relative to the parent.
+                    start = prefix[0].rfind(">") + 2
+                    body = lines[i].lstrip()[start:]
+                    has_list = has_list or bool(marker_line.match(body))
+                    paragraph.append(body)
                 i += 1
             out.append("".join(quote))
             continue

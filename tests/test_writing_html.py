@@ -72,6 +72,24 @@ class WritingHtmlTests(unittest.TestCase):
             "<p>| not a table</p>\n<p>&gt;not a quote</p>\n<h1>Next section</h1>",
         )
 
+    def test_quoted_steps_keep_numbers_children_and_reply_boundaries(self):
+        md = "> 3. Print\n>    - Colour copy\n>\n> 4. Archive\n> > - Reviewed\n>5 days"
+        page = render_page("guide", md, {"LAST_UPDATED": "2026-09-01"})
+        self.assertIn('<blockquote><ol start="3">\n<li>Print\n<ul>\n<li>Colour copy</li>\n</ul></li>'
+                      '\n<li>Archive</li>\n</ol><blockquote><ul>\n<li>Reviewed</li>\n</ul>'
+                      '</blockquote></blockquote>\n<p>&gt;5 days</p>', page)
+        self.assertEqual(md_to_html("> No list  \n> here"), "<blockquote><p>No list<br>here</p></blockquote>")
+
+    def test_table_code_pipes_stay_in_their_column(self):
+        md = "Example | Value\n--- | ---\n`A | B` | union\n``x ` | y`` | quoted\n`open | next"
+        table = md_to_html(md)
+        self.assertIn("<td><code>A | B</code></td><td>union</td>", table)
+        self.assertIn("<td><code>x ` | y</code></td><td>quoted</td>", table)
+        self.assertIn("<td>`open</td><td>next</td>", table)
+        self.assertEqual(table.count("<td>"), 6)
+        escaped = md_to_html("| A | B |\n| - | - |\n| `a\\|b` | c\\|d |")
+        self.assertIn("<td><code>a|b</code></td><td>c|d</td>", escaped)
+
     def test_quote_preserves_replies_and_following_comparison(self):
         self.assertEqual(
             md_to_html("> New\n> reply\n>\n> > **Earlier**\n> > note\n>\n> Update\n>5 minutes"),
