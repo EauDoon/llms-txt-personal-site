@@ -142,6 +142,10 @@ Both commands read authored links from rendered Markdown bodies. They recognize 
 
 ## Check changes to reader routes
 
+Run `python scripts/navigation.py site --baseline prior-site --fail-on newBroken` to stop on newly broken links, including missing bookmarks. The audit compares the source page and literal link destination with the earlier build. Existing failures remain visible in `broken` and newly failing pairs appear in `newBroken`. Exit code 2 means a new failure was found.
+
+Run `python scripts/navigation.py site --repair-islands` to plan the fewest new links needed to reach every HTML page. Add a link from a reachable page to **one** page in each group under `repair.chooseOneFromEach`. Pages in a group can already reach each other. The report omits pages that these links would also make reachable. This reads the current build without changing it.
+
 Run `python scripts/navigation.py site --baseline prior-site --fail-on regressions` to
 compare shortest paths from the same entry on two local builds of the same origin.
 In `impact`, check `stranded` for lost routes and `detours` for longer ones. Both
