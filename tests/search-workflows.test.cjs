@@ -110,6 +110,17 @@ test('distant matches get a second passage while nearby terms share one', async 
   assert.deepEqual((await search('cafe "northern gate"', records)).titles(), []);
 });
 
+test('pasted typographic quotes match an exact phrase without changing the saved search', async () => {
+  const records = [record('Port', 'North gate direct'), record('Other', 'North station gate direct')];
+  for (const q of ['“north gate” direct', '«north gate» direct']) {
+    const session = await search(q, records);
+    assert.deepEqual(session.titles(), ['Port']);
+    assert.equal(session.controls['#query'].value, q);
+    assert.equal(new URL(session.location.href).searchParams.get('q'), q);
+  }
+  assert.deepEqual((await search('“north gate”', [record('North', 'gate')])).titles(), []);
+});
+
 test('search combines independent words and respects quoted phrases', async () => {
   const records = [record('Alpha', 'Something beta'), record('Alpha beta'), record('Alpha only')];
   assert.deepEqual((await search('alpha beta', records)).titles(), ['Alpha beta', 'Alpha']);
@@ -471,6 +482,39 @@ test('recover a query by removing one term, preserving filters, phrases and hist
   assert.deepEqual(result.titles(), ['Rail']);
   assert.equal(type.value, 'article');
   assert.equal(topic.value, 'travel');
+});
+
+test('recover an empty search by relaxing one term and one filter together', async () => {
+  const session = await search('"north gate" express', [
+    record('Port', 'north gate direct', {type: 'article', topic_keys: ['boats']}),
+    record('Lane', 'north gate direct', {topic_keys: ['travel']}),
+    record('Wrong on both', 'north gate direct', {topic_keys: ['boats']}),
+    record('Two missing terms', 'north station gate', {type: 'article', topic_keys: ['travel']}),
+  ]);
+  const {controls, location, listeners} = session;
+  const type = controls['#page-type'], topic = controls['#topic'], query = controls['#query'];
+  type.options.push({value: 'article'});
+  topic.options.push({value: 'travel'});
+  type.value = 'article';
+  topic.value = 'travel';
+  topic.listeners.change();
+  const original = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(buttons().map(b => b.textContent), [
+    'Remove “express” and clear page type (1 page)', 'Remove “express” and clear topic (1 page)',
+  ]);
+  buttons()[1].listeners.click();
+  assert.deepEqual(session.titles(), ['Port']);
+  assert.equal(type.value, 'article');
+  assert.equal(topic.value, '');
+  assert.equal(query.value, '"north gate"');
+  assert.equal(session.document.activeElement, query);
+  location.href = original;
+  listeners.popstate();
+  buttons()[0].listeners.click();
+  assert.deepEqual(session.titles(), ['Lane']);
+  assert.equal(topic.value, 'travel');
+  assert.equal(type.value, '');
 });
 
 test('recover only a real single omission, even with adjacent or unfinished quotes', async () => {
