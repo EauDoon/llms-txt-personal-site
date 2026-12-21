@@ -4,11 +4,11 @@ from collections import defaultdict, deque
 from html.parser import HTMLParser
 import json
 from pathlib import Path
-from urllib.parse import quote, unquote, urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from build import is_link_like
 from build_inventory import inventory
-from check_artifacts import origin
+from check_artifacts import LinkContext, origin
 from console_output import configure
 
 
@@ -16,10 +16,12 @@ class Reader(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.links, self.ids, self.title_parts = [], set(), []
+        self.context = LinkContext()
         self.in_title = False
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        self.context.observe(tag, attrs)
         if attrs.get("id"):
             self.ids.add(attrs["id"])
         if tag in {"a", "area"} and attrs.get("href"):
@@ -84,9 +86,10 @@ def _inspect(root, start, target):
     for name, doc in docs.items():
         if doc.title:
             titles[doc.title.casefold()].append(name)
+        page_url = doc.context.page_url(base, name)
         for href in doc.links:
             try:
-                link = urlsplit(urljoin(urljoin(base, quote(name, safe="/")), href))
+                link = urlsplit(urljoin(page_url, href))
                 if link.scheme in {"mailto", "tel"}:
                     continue
                 host = origin(link)
@@ -108,7 +111,7 @@ def _inspect(root, start, target):
                     if dest != name:
                         edges[name].add(dest)
                         backlinks[dest].add(name)
-                    if link.fragment and unquote(link.fragment) not in docs[dest].ids:
+                    if link.fragment and not docs[dest].context.has_fragment(link.fragment, docs[dest].ids):
                         broken.add((name, href, "missing fragment"))
             except ValueError:
                 broken.add((name, href, "invalid destination"))
