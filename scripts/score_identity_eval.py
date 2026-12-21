@@ -11,6 +11,7 @@ regular expression. An eval without tokens never reads the config.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import locale
 import re
@@ -249,7 +250,7 @@ def score_set(path, questions):
     return rows
 
 
-def score_runs(questions, current, previous):
+def score_runs(questions, current, previous, *, fail_on_new_errors=False):
     rows = score_set(current, questions)
     count = sum(row["passed"] for row in rows)
     report = {"total": len(rows), "passed_count": count, "passed": count == len(rows),
@@ -257,10 +258,18 @@ def score_runs(questions, current, previous):
     if previous is not None:
         prior = score_set(previous, questions)
         changes = {"recovered": [], "regressed": [], "previous_passed_count": sum(r["passed"] for r in prior)}
+        errors = []
         for old, new in zip(prior, rows, strict=True):
             if old["passed"] != new["passed"]:
                 changes["recovered" if new["passed"] else "regressed"].append(new["question_id"])
+            if fail_on_new_errors:
+                added = {field: list((Counter(new[field]) - Counter(old[field])).elements())
+                         for field in ("missing", "contradictions")}
+                if any(added.values()):
+                    errors.append({"question_id": new["question_id"], **added})
         report["comparison"] = changes
+        if fail_on_new_errors:
+            report["newErrors"] = errors
     return report
 
 
@@ -314,6 +323,25 @@ def audit_sources(questions, root):
             "scope": "Required phrases in named source files. Answer-only exclusions are scored separately."}
 
 
+def diagnose_sources(questions, answers, root):
+    """Separate omissions in an answer from gaps in the named build files."""
+    diagnostics = []
+    for answer, source in zip(answers, audit_sources(questions, root)["results"], strict=True):
+        row = {"question_id": answer["question_id"], "missingFiles": source["missingFiles"],
+               "missingFromAnswer": [], "missingFromSources": [], "missingFromBoth": []}
+        for item in source["evidence"]:
+            if item["phrase"] in answer["missing"]:
+                if item["files"]:
+                    row["missingFromAnswer"].append(item)
+                else:
+                    row["missingFromBoth"].append(item["phrase"])
+            elif not item["files"]:
+                row["missingFromSources"].append(item["phrase"])
+        if answer["missing"] or not source["passed"]:
+            diagnostics.append(row)
+    return diagnostics
+
+
 def source_changes(questions, previous, current):
     refs = references(questions)
     before, after = source_index(previous, refs), source_index(current, refs)
@@ -352,8 +380,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          help="list questions whose source files changed between local builds")
     parser.add_argument("--answers", type=Path, help="JSON object mapping every question ID to an answer")
     parser.add_argument("--compare-to", type=Path, help="Previous answers to rescore using the same questions")
+    parser.add_argument("--fail-on-new-errors", action="store_true",
+                        help="With --compare-to, fail only for newly missing phrases or contradictions")
+    parser.add_argument("--diagnose-sources", type=Path, action="append", metavar="BUILD",
+                        help="Compare required phrases in answers and named source files")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     args = parser.parse_args(argv)
+    if args.fail_on_new_errors and not args.compare_to:
+        parser.error("--fail-on-new-errors requires --compare-to")
+    if args.diagnose_sources and (not args.answers or len(args.diagnose_sources) != 1):
+        parser.error("use --diagnose-sources once with --answers")
     if len(args.audit_sources or args.source_changes or []) > 1:
         parser.error("select one audit or source comparison")
     if (args.audit_sources or args.source_changes) and (args.list or args.question_id or args.answers or args.compare_to):
@@ -398,11 +434,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report.get("passed", True) else 1
     if args.answers:
         try:
-            report = score_runs(questions, args.answers, args.compare_to)
-        except ValueError as exc:
+            report = score_runs(questions, args.answers, args.compare_to, fail_on_new_errors=args.fail_on_new_errors)
+            if args.diagnose_sources:
+                report["diagnostics"] = diagnose_sources(questions, report["results"], args.diagnose_sources[0])
+        except (ValueError, OSError) as exc:
             print("error: %s" % exc, file=sys.stderr)
             return 2
         dump_json(report)
+        if args.fail_on_new_errors:
+            return 1 if report["newErrors"] else 0
         return 0 if report["passed"] else 1
     if args.list:
         for question in dataset["questions"]:

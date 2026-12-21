@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Catch new missing facts and contradictions in answers that already failed, and separate answer omissions from gaps in the named build files.
+
 - Detect newly broken links against a previous build and plan the minimum links needed to reconnect unreachable pages.
 
 - Preview lost reading paths before withdrawing articles and list reviews coming due within a chosen number of days.
