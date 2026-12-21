@@ -433,6 +433,27 @@ class WritingHtmlTests(unittest.TestCase):
             self.assertIn("not-a-description", output)
         self.assertEqual(article_description({"desc": "Authored."}, sample + prose), "Authored.")
 
+    def test_article_summaries_stop_at_full_width_sentence_marks(self):
+        cfg = {"LAST_UPDATED": "2026-08-31", "SITE_LANGUAGE": "ja"}
+        for first in ("上午九点开放。", "「本日開館！」", "何時ですか？", "本当！？"):
+            page = render_page("guide", "# Guide\n\n" + first + "次回は来週です。", cfg)
+            self.assertIn(f'<meta name="description" content="{first}">', page)
+            self.assertIn(first + "次回は来週です。", page)
+        explicit = render_page("guide", "<!--\ndesc: 一。二。\n-->\n\n# Guide\n\nContent.", cfg)
+        self.assertIn('<meta name="description" content="一。二。">', explicit)
+
+    def test_translated_links_follow_the_unique_heading_without_changing_bookmarks(self):
+        md = ("# Guide\n\n[Local](#营业时间) [Encoded](#%E8%90%A5%E4%B8%9A%E6%97%B6%E9%97%B4) "
+              "[Other](/other#营业时间) [Ambiguous](#交通) [Invalid](#%FF)\n\n"
+              "## **营业时间**\n\n## 交通\n\n## 交通")
+        page = render_page("guide", md, {"LAST_UPDATED": "2026-08-31"})
+        self.assertIn('<h2 id="section"><strong>营业时间</strong></h2>', page)
+        self.assertIn('<a href="#section">Local</a> <a href="#section">Encoded</a>', page)
+        self.assertIn('<a href="/other#营业时间">Other</a>', page)
+        self.assertIn('<a href="#交通">Ambiguous</a>', page)
+        self.assertIn('<a href="#%FF">Invalid</a>', page)
+        self.assertIn('<h2 id="section-3">交通</h2>', page)
+
     def test_page_description_stops_at_the_first_sentence(self) -> None:
         # A domain or email contains a period that is not the end of the
         # sentence. The following sentence must not be published as the
