@@ -4,21 +4,51 @@ import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from build_inventory import inventory
 from console_output import configure
 from version import __version__
 
 
+class LinkContext:
+    """Document-wide URL base and named anchors shared by both offline readers."""
+
+    def __init__(self):
+        self.base = None
+        self.anchors = set()
+
+    def observe(self, tag, values):
+        if tag == "base" and self.base is None and "href" in values:
+            self.base = values["href"] or ""
+        if tag == "a" and values.get("name"):
+            self.anchors.add(values["name"])
+
+    def page_url(self, site, name):
+        page = urljoin(site, quote(name, safe="/"))
+        if self.base is None:
+            return page
+        resolved = urljoin(page, self.base)
+        origin(urlsplit(resolved))
+        return resolved
+
+    def has_fragment(self, fragment, ids):
+        # Text directives are separate from an optional element target.
+        # Split first so an escaped delimiter remains part of a literal ID.
+        target = unquote(fragment.partition(":~:")[0])
+        return not target or target.lower() == "top" or target in ids or target in self.anchors
+
+
 class Document(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.ids, self.links, self.errors = set(), [], []
+        self.context = LinkContext()
         self.json_text = None
 
     def handle_starttag(self, tag, attrs):
         values = {key.lower(): value or "" for key, value in attrs}
+        self.context.observe(tag, values)
         if any(key.startswith("on") for key in values):
             self.errors.append("inline event-handler attribute")
         identifier = values.get("id")
@@ -31,7 +61,8 @@ class Document(HTMLParser):
         favicon = tag == "link" and "icon" in values.get("rel", "").casefold().split()
         for key in ("href", "src"):
             if values.get(key):
-                self.links.append(values[key])
+                if not (tag == "base" and key == "href"):
+                    self.links.append(values[key])
                 if values[key].lower().startswith("data:") and not (favicon and values[key].lower().startswith("data:image/")):
                     self.errors.append("data URL is permitted only for an image favicon")
         # The same normalization as the quality gate: a media-type parameter or
@@ -91,7 +122,11 @@ def audit(site_dir):
         documents[path] = document
         errors.extend("%s: %s" % (path.relative_to(root), error) for error in document.errors)
     for path, document in documents.items():
-        page_url = urljoin(base, path.relative_to(root).as_posix())
+        try:
+            page_url = document.context.page_url(base, path.relative_to(root).as_posix())
+        except ValueError as exc:
+            errors.append("%s: invalid document base (%s)" % (path.relative_to(root), exc))
+            continue
         for link in document.links:
             if re.search(r"[.,;:!]$", link):
                 # A greedy autolinker once published https://host/path. as the
@@ -118,8 +153,10 @@ def audit(site_dir):
                     target /= "index.html"
                 if not target.is_file():
                     raise ValueError("missing local target")
-                if parsed.fragment and target in documents and unquote(parsed.fragment) not in documents[target].ids:
-                    raise ValueError("missing local fragment")
+                if parsed.fragment and target in documents:
+                    destination = documents[target]
+                    if not destination.context.has_fragment(parsed.fragment, destination.ids):
+                        raise ValueError("missing local fragment")
             except (ValueError, OSError) as exc:
                 errors.append("%s: %s (%s)" % (path.relative_to(root), link, exc))
     return errors
