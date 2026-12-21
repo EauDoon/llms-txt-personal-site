@@ -39,3 +39,19 @@ class ArticleLinkTests(unittest.TestCase):
             {'source': 'start', 'target': 'one', 'hrefs': ['one.html#intro']}])
         with self.assertRaises(ValueError):
             article_links(self.template, self.cfg, withdraw=['one', 'one'])
+
+    def test_retirement_separates_newly_lost_and_longer_routes(self):
+        writing = self.template / 'writing'
+        (writing / 'start.md').write_text('[Read](one.md) [Next](alt.md)', encoding='utf-8')
+        (writing / 'alt.md').write_text('[Then](final.md)', encoding='utf-8')
+        (writing / 'final.md').write_text('[End](two.md)', encoding='utf-8')
+        (writing / 'one.md').write_text('[Next](two.md) [Lost](lost.md)', encoding='utf-8')
+        (writing / 'lost.md').write_text('[Back](one.md)', encoding='utf-8')
+        report = article_links(self.template, self.cfg, 'start', ['one'])
+        self.assertEqual(report['stranded'], [['start', 'one', 'lost']])
+        self.assertEqual(report['detours'], [{'before': ['start', 'one', 'two'],
+                                             'after': ['start', 'alt', 'final', 'two']}])
+        self.assertEqual(len(report['repairs']), 4)
+        for chosen in (['start'], ['one', 'one'], ['draft']):
+            with self.assertRaises(ValueError):
+                article_links(self.template, self.cfg, 'start', chosen)

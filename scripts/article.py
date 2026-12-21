@@ -2,7 +2,7 @@
 import argparse
 import html
 from collections import deque
-from datetime import date
+from datetime import date, timedelta
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 import re
@@ -84,14 +84,16 @@ def create_article(repo, slug, title, description='', topics=(), body_path=None,
     return target
 
 
-def maintenance(template, cfg, as_of, days):
+def maintenance(template, cfg, as_of, days, ahead=None):
     """Keep explicit article review dates separate from the site fallback."""
     today = date.fromisoformat(validate_last_updated(as_of, '--as-of'))
     if days < 1:
         raise ValueError('--days must be positive')
+    if ahead is not None and not 1 <= ahead <= (date.max - today).days:
+        raise ValueError('--ahead must be positive and within the supported calendar')
     groups = {}
     articles = review_articles(template, cfg, body_groups=groups)['articles']
-    due, undated, future = [], [], []
+    due, undated, future, upcoming = [], [], [], []
     for article in articles:
         path = article['path']
         if article['errors']:
@@ -107,10 +109,15 @@ def maintenance(template, cfg, as_of, days):
             future.append(path)
         elif age >= days:
             due.append({'path': path, 'updated': updated, 'age_days': age})
+        elif ahead is not None and days - age <= ahead:
+            upcoming.append({'path': path, 'due_on': (today + timedelta(days=days - age)).isoformat()})
     matches = sorted(sorted(paths) for paths in groups.values() if len(paths) > 1)
-    return {'version': 1, 'as_of': as_of, 'days': days,
-            'due': sorted(due, key=lambda row: (row['updated'], row['path'])),
-            'undated': undated, 'future': future, 'matching_bodies': matches}
+    report = {'version': 1, 'as_of': as_of, 'days': days,
+              'due': sorted(due, key=lambda row: (row['updated'], row['path'])),
+              'undated': undated, 'future': future, 'matching_bodies': matches}
+    if ahead is not None:
+        report.update(ahead=ahead, upcoming=sorted(upcoming, key=lambda row: (row['due_on'], row['path'])))
+    return report
 
 
 def show_maintenance(report):
@@ -122,7 +129,9 @@ def show_maintenance(report):
             print(label + '  ' + path)
     for paths in report['matching_bodies']:
         print('Matching text  ' + ', '.join(paths))
-    if not any(report[k] for k in ('due', 'undated', 'future', 'matching_bodies')):
+    for row in report.get('upcoming', []):
+        print('Coming due  %s  %s' % (row['due_on'], row['path']))
+    if not any(report.get(k) for k in ('due', 'undated', 'future', 'matching_bodies', 'upcoming')):
         print('No findings.')
 
 
@@ -146,7 +155,7 @@ def article_links(template, cfg, start=None, withdraw=()):
             raise ValueError(row['path'] + ': ' + ', '.join(row['errors']))
         if row['status'] == 'published':
             articles[Path(row['path']).stem] = row['path']
-    chosen = [start] if start is not None else withdraw
+    chosen = ([start] if start is not None else []) + list(withdraw or ())
     if not chosen or len(set(chosen)) != len(chosen) or any(name not in articles for name in chosen):
         raise ValueError('choose each published article slug once')
 
@@ -170,22 +179,35 @@ def article_links(template, cfg, start=None, withdraw=()):
             if target and target != slug:
                 graph[slug].setdefault(target, []).append(href)
 
-    if start is not None:
+    def routes(excluded):
         paths = {start: [start]}
         queue = deque([start])
         while queue:
             source = queue.popleft()
             for target in sorted(graph[source]):
-                if target not in paths:
+                if target not in paths and target not in excluded:
                     paths[target] = paths[source] + [target]
                     queue.append(target)
+        return paths
+
+    if not withdraw:
+        paths = routes(set())
         return {'version': 1, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
 
     retired = set(withdraw)
     repairs = [{'source': source, 'target': target, 'hrefs': graph[source][target]}
                for source in sorted(set(articles) - retired)
                for target in sorted(graph[source].keys() & retired)]
-    return {'version': 1, 'withdraw': sorted(retired), 'repairs': repairs}
+    report = {'version': 1, 'withdraw': sorted(retired), 'repairs': repairs}
+    if start is not None:
+        before, after = routes(set()), routes(retired)
+        report.update(start=start, stranded=[], detours=[])
+        for slug in sorted(before.keys() - retired):
+            if slug not in after:
+                report['stranded'].append(before[slug])
+            elif len(after[slug]) > len(before[slug]):
+                report['detours'].append({'before': before[slug], 'after': after[slug]})
+    return report
 
 
 def show_links(report):
@@ -198,6 +220,10 @@ def show_links(report):
         print('%d article pairs need repair' % len(report['repairs']))
         for row in report['repairs']:
             print(row['source'] + ' -> ' + row['target'] + ' via ' + ', '.join(row['hrefs']))
+        for path in report.get('stranded', []):
+            print('Lost route  ' + ' -> '.join(path))
+        for pair in report.get('detours', []):
+            print('Detour  ' + ' -> '.join(pair['before']) + '  becomes  ' + ' -> '.join(pair['after']))
 
 
 def main(argv=None):
@@ -219,15 +245,17 @@ def main(argv=None):
     queue = commands.add_parser('maintenance', help='find stale articles and matching body text')
     queue.add_argument('--as-of', required=True, help='reference date (YYYY-MM-DD)')
     queue.add_argument('--days', type=int, required=True, help='minimum age in days, inclusive')
+    queue.add_argument('--ahead', type=int, help='also list reviews coming due in the next N days')
     queue.add_argument('--json', action='store_true')
     links = commands.add_parser('links', help='trace published article links or plan withdrawals')
-    mode = links.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--from', dest='start', metavar='SLUG', help='trace shortest body-link paths')
-    mode.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
+    links.add_argument('--from', dest='start', metavar='SLUG', help='trace paths or measure withdrawal impact from here')
+    links.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
     links.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
         if args.command == 'links':
+            if args.start is None and not args.withdraw:
+                parser.error('choose --from, --withdraw or both')
             report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw)
             if args.json:
                 dump_json(report)
@@ -235,7 +263,7 @@ def main(argv=None):
                 show_links(report)
             return 0
         if args.command == 'maintenance':
-            report = maintenance(ROOT / 'template', load_config(), args.as_of, args.days)
+            report = maintenance(ROOT / 'template', load_config(), args.as_of, args.days, args.ahead)
             if args.json:
                 dump_json(report)
             else:

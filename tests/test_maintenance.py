@@ -46,3 +46,17 @@ class MaintenanceTests(unittest.TestCase):
         self.put('empty', '')
         self.put('heading', '## Subtitle')
         self.assertEqual(self.report()['matching_bodies'], [['writing/copy.md', 'writing/original.md']])
+
+    def test_lookahead_includes_last_day_and_excludes_overdue_and_future_dates(self):
+        for name, stamp in [('old', '2024-02-29'), ('last', '2024-03-02'), ('soon', '2024-03-01'),
+                            ('later', '2024-03-03'), ('future', '2024-04-01')]:
+            self.put(name, name, 'updated: ' + stamp)
+        self.put('draft', 'Draft', 'status: draft\nupdated: 2024-03-02')
+        cfg = {'LAST_UPDATED': '2024-03-01'}
+        result = maintenance(self.template, cfg, '2024-03-30', 30, 2)
+        self.assertEqual(result['upcoming'], [{'path': 'writing/soon.md', 'due_on': '2024-03-31'},
+                                              {'path': 'writing/last.md', 'due_on': '2024-04-01'}])
+        self.assertNotIn('upcoming', self.report())
+        for ahead in (0, -1, 10**12):
+            with self.assertRaisesRegex(ValueError, 'ahead'):
+                maintenance(self.template, cfg, '2024-03-30', 30, ahead)
