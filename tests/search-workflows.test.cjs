@@ -535,3 +535,46 @@ test('recover only a real single omission, even with adjacent or unfinished quot
   buttons()[0].listeners.click();
   assert.equal(query.value, 'train');
 });
+
+test('relax one isolated quoted phrase explicitly under active filters, with Back', async () => {
+  const s = await search('“north gate”', [
+    record('Station', 'north station gate', {type: 'article', topic_keys: ['travel']}),
+    record('North', 'gate'),
+    record('South', 'gate', {type: 'article', topic_keys: ['travel']}),
+  ]);
+  const {controls, location, listeners} = s;
+  const topic = controls['#topic'];
+  topic.options.push({value: 'travel'});
+  topic.value = 'travel';
+  topic.listeners.change();
+  const before = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(s.titles(), []);
+  assert.deepEqual(buttons().map(b => b.textContent), ['Search for the words separately (1 page)']);
+  buttons()[0].listeners.click();
+  assert.deepEqual(s.titles(), ['Station']);
+  assert.equal(topic.value, 'travel');
+  assert.equal(controls['#query'].value, 'north gate');
+  location.href = before;
+  listeners.popstate();
+  assert.deepEqual(s.titles(), []);
+  assert.equal(controls['#query'].value, '“north gate”');
+  const exact = await search('"north gate"', [record('Exact', 'north gate')]);
+  assert.equal(exact.controls['#search-recovery'].children.length, 0);
+});
+
+test('exclude words or complete phrases, with a literal fallback and recovery', async () => {
+  const records = [record('Station', 'city train'), record('Port', 'city late train'),
+    record('Airport', 'city late plane'), record('Outskirts', 'city -train')];
+  assert.deepEqual((await search('city -“late train”', records)).titles(), ['Station', 'Airport', 'Outskirts']);
+  assert.deepEqual((await search('city -train', records)).titles(), ['Airport']);
+  assert.deepEqual((await search('city "-train"', records)).titles(), ['Outskirts']);
+  assert.deepEqual((await search('city -late -train', records)).titles(), []);
+  assert.deepEqual((await search('city -', records)).titles(), ['Outskirts']);
+  const session = await search('city -train', records.slice(0, 2));
+  const button = session.controls['#search-recovery'].children.find(b => b.textContent === 'Remove exclusion “train” (2 pages)');
+  assert.ok(button);
+  button.listeners.click();
+  assert.equal(session.controls['#query'].value, 'city');
+  assert.deepEqual(session.titles(), ['Station', 'Port']);
+});
