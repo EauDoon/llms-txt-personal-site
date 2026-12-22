@@ -148,14 +148,18 @@ class BodyAnchors(HTMLParser):
             self.hrefs.add(href)
 
 
-def article_links(template, cfg, start=None, withdraw=()):
+def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=False):
+    if to is not None and (start is not None or withdraw or critical):
+        raise ValueError('use --to on its own')
+    if critical and (start is None or withdraw):
+        raise ValueError('use --critical with --from and no withdrawal')
     articles = {}
     for row in review_articles(template, cfg)['articles']:
         if row['errors']:
             raise ValueError(row['path'] + ': ' + ', '.join(row['errors']))
         if row['status'] == 'published':
             articles[Path(row['path']).stem] = row['path']
-    chosen = ([start] if start is not None else []) + list(withdraw or ())
+    chosen = [slug for slug in (start, to) if slug is not None] + list(withdraw or ())
     if not chosen or len(set(chosen)) != len(chosen) or any(name not in articles for name in chosen):
         raise ValueError('choose each published article slug once')
 
@@ -179,19 +183,37 @@ def article_links(template, cfg, start=None, withdraw=()):
             if target and target != slug:
                 graph[slug].setdefault(target, []).append(href)
 
-    def routes(excluded):
-        paths = {start: [start]}
-        queue = deque([start])
+    def routes(excluded, edges=graph, root=start):
+        paths = {root: [root]}
+        queue = deque([root])
         while queue:
             source = queue.popleft()
-            for target in sorted(graph[source]):
+            for target in sorted(edges[source]):
                 if target not in paths and target not in excluded:
                     paths[target] = paths[source] + [target]
                     queue.append(target)
         return paths
 
+    if to is not None:
+        reverse = {slug: [] for slug in articles}
+        for source, targets in graph.items():
+            for target in targets:
+                reverse[target].append(source)
+        paths = {slug: path[::-1] for slug, path in routes(set(), reverse, to).items()}
+        return {'version': 1, 'to': to, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
+
     if not withdraw:
         paths = routes(set())
+        if critical:
+            # A lost route must pass through the omitted article on its original path.
+            candidates = {slug for path in paths.values() for slug in path[1:-1]}
+            losses = []
+            for slug in candidates:
+                lost = paths.keys() - routes({slug}).keys() - {slug}
+                if lost:
+                    losses.append({'withdraw': slug, 'stranded': sorted(lost)})
+            losses.sort(key=lambda row: (-len(row['stranded']), row['withdraw']))
+            return {'version': 1, 'start': start, 'critical': losses}
         return {'version': 1, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
 
     retired = set(withdraw)
@@ -211,11 +233,19 @@ def article_links(template, cfg, start=None, withdraw=()):
 
 
 def show_links(report):
-    if 'paths' in report:
+    if 'critical' in report:
+        if not report['critical']:
+            print('No single withdrawal strands another reachable article.')
+        for row in report['critical']:
+            print('Removing %s strands %s' % (row['withdraw'], ', '.join(row['stranded'])))
+    elif 'paths' in report:
         for path in report['paths'].values():
             print(' -> '.join(path))
         for slug in report['unreachable']:
-            print('No body-link path to ' + slug)
+            if 'to' in report:
+                print('No body-link path from ' + slug + ' to ' + report['to'])
+            else:
+                print('No body-link path to ' + slug)
     else:
         print('%d article pairs need repair' % len(report['repairs']))
         for row in report['repairs']:
@@ -250,13 +280,16 @@ def main(argv=None):
     links = commands.add_parser('links', help='trace published article links or plan withdrawals')
     links.add_argument('--from', dest='start', metavar='SLUG', help='trace paths or measure withdrawal impact from here')
     links.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
+    links.add_argument('--to', metavar='SLUG', help='find reading paths into one article from every other article')
+    links.add_argument('--critical', action='store_true', help='rank single withdrawals that break routes from --from')
     links.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
         if args.command == 'links':
-            if args.start is None and not args.withdraw:
-                parser.error('choose --from, --withdraw or both')
-            report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw)
+            if args.start is None and not args.withdraw and args.to is None:
+                parser.error('choose --from, --withdraw or --to')
+            report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw,
+                                   to=args.to, critical=args.critical)
             if args.json:
                 dump_json(report)
             else:
