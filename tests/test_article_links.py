@@ -32,6 +32,29 @@ class ArticleLinkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             article_links(self.template, self.cfg, 'draft')
 
+    def test_paths_to_one_article_keep_the_reading_direction(self):
+        report = article_links(self.template, self.cfg, to='two')
+        self.assertEqual(report['paths'], {'two': ['two'], 'one': ['one', 'two'],
+                                          'outside': ['outside', 'one', 'two'], 'start': ['start', 'one', 'two']})
+        self.assertEqual(article_links(self.template, self.cfg, to='outside')['unreachable'],
+                         ['one', 'start', 'two'])
+        for args in [{'to': 'draft'}, {'to': 'two', 'start': 'one'}, {'to': 'two', 'withdraw': ['one']}]:
+            with self.assertRaises(ValueError):
+                article_links(self.template, self.cfg, **args)
+
+    def test_critical_ignores_detours_unreachable_articles_and_cycles(self):
+        links = lambda: article_links(self.template, self.cfg, 'start', critical=True)['critical']
+        self.assertEqual(links(), [{'withdraw': 'one', 'stranded': ['two']}])
+        writing = self.template / 'writing'
+        (writing / 'two.md').write_text('[Read](end.md)', encoding='utf-8')
+        (writing / 'end.md').write_text('End', encoding='utf-8')
+        self.assertEqual(links(), [{'withdraw': 'one', 'stranded': ['end', 'two']},
+                                   {'withdraw': 'two', 'stranded': ['end']}])
+        (writing / 'start.md').write_text('[First](one.md) [Skip](two.md) [End](end.md)', encoding='utf-8')
+        self.assertEqual(links(), [])
+        with self.assertRaises(ValueError):
+            article_links(self.template, self.cfg, 'start', ['two'], critical=True)
+
     def test_remove_a_set_without_flagging_links_inside_it(self):
         report = article_links(self.template, self.cfg, withdraw=['one', 'two'])
         self.assertEqual(report['repairs'], [

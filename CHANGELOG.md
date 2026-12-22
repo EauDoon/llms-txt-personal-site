@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Trace reading paths into a chosen article and rank single article withdrawals by how many other articles would lose their route.
+
 - Search for exact phrases pasted with curly double quotes or guillemets. When no single change can restore results, offer a counted choice to drop one term and clear one filter together.
 
 - End automatic article summaries at full-width sentence marks. Resolve same-page links to unique translated headings while keeping existing bookmarks.
