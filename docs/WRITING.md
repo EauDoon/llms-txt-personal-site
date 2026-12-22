@@ -136,6 +136,10 @@ The same command groups drafts and published articles that have identical nonemp
 
 Run `python scripts/article.py links --from introduction` with the slug of a published article. Each route shows a shortest sequence of links to another published article. The separate list of unreachable articles can help you find missing connections in a series.
 
+Use `python scripts/article.py links --to methods` to see a shortest reading path from each article into `methods`. Check the separate list of articles with no path to it. This traces incoming routes across multiple articles, even when the site navigation links directly to the destination.
+
+Use `python scripts/article.py links --from introduction --critical` to find where another link would keep a series connected. The report ranks individual withdrawals by the number of other articles they strand. A longer surviving path does not count as lost. Articles already beyond reach stay out of the count. Add `--json` for the affected slugs.
+
 Before retiring two articles together, run `python scripts/article.py links --withdraw old-guide --withdraw old-method`. The report lists links to repair in the articles that would remain. It retains distinct destinations, including query strings and fragments. Use `--json` for either report.
 
 Add `--from introduction` to see which routes readers lose from that article. The report shows the old route to each newly stranded article and both routes for detours that add clicks. It ignores previously unreachable articles and generated navigation. The starting article must remain published.
