@@ -86,13 +86,17 @@
     // Paired typographic quotes occupy the same number of code units as
     // straight ones, so recovery can still slice the original query.
     const phrased = text.replace(/“([^”"]*)”|«([^»"]*)»/gu, (_, curved, angled) => '"' + (curved ?? angled) + '"');
-    const tokens = Array.from(phrased.matchAll(/"([^"]*)"?|([^\s"]+)/g), match => {
-      const label = (match[1] ?? match[2]).trim();
-      return { label, term: normalize(label), start: match.index, end: match.index + match[0].length };
-    }).filter(token => token.term);
-    const terms = tokens.map(token => token.term);
-    const contains = (record, term) => record.fields.some(field => field.includes(term));
-    const matches = indexed.filter(record => terms.every(term => contains(record, term)));
+    function parse(input) {
+      return Array.from(input.matchAll(/(-(?=\S))?(?:"([^"]*)"?|([^\s"]+))/g), match => {
+        const label = (match[2] ?? match[3]).trim();
+        return { label, term: normalize(label), excluded: !!match[1], phrase: match[2] !== undefined,
+          start: match.index, end: match.index + match[0].length };
+      }).filter(token => token.term);
+    }
+    const tokens = parse(phrased);
+    const terms = tokens.filter(token => !token.excluded).map(token => token.term);
+    const accepts = (record, token) => record.fields.some(field => field.includes(token.term)) !== token.excluded;
+    const matches = indexed.filter(record => tokens.every(token => accepts(record, token)));
     const matchesType = record => !type.value || record.type === type.value;
     const matchesTopic = record => !topic.value || record.topic_keys.includes(topic.value);
     const found = matches.filter(record => matchesType(record) && matchesTopic(record));
@@ -169,34 +173,43 @@
           offer("Clear both filters", matches.length, type, () => { type.value = topic.value = ""; });
         }
         recoveryHint = "No pages match these filters. Keep your search and change the filters below.";
-      } else if (terms.length > 1) {
+      } else if (tokens.length === 1 && tokens[0].phrase && !tokens[0].excluded) {
+        const words = parse(tokens[0].label);
+        if (words.length > 1 && words.every(word => !word.excluded && !word.phrase)) {
+          const count = indexed.filter(record => matchesType(record) && matchesTopic(record)
+            && words.every(word => accepts(record, word))).length;
+          offer("Search for the words separately", count, query, () => { query.value = tokens[0].label; });
+          if (count) recoveryHint = "No exact phrase found. Search for all the words in any order.";
+        }
+      } else if (tokens.length > 1) {
         // Count exact one-term omissions separately from omissions that
         // also need one filter lifted. Prefer a single change when possible.
-        const counts = terms.map(() => 0);
-        const clearType = terms.map(() => 0);
-        const clearTopic = terms.map(() => 0);
+        const counts = tokens.map(() => 0);
+        const clearType = tokens.map(() => 0);
+        const clearTopic = tokens.map(() => 0);
         for (const record of indexed) {
           const wrongType = !matchesType(record), wrongTopic = !matchesTopic(record);
           if (wrongType && wrongTopic) continue;
-          const first = terms.findIndex(term => !contains(record, term));
-          if (first < 0 || !terms.every((term, i) => i <= first || contains(record, term))) continue;
+          const first = tokens.findIndex(token => !accepts(record, token));
+          if (first < 0 || !tokens.every((token, i) => i <= first || accepts(record, token))) continue;
           const group = wrongType ? clearType : wrongTopic ? clearTopic : counts;
           group[first]++;
         }
         const single = counts.some(Boolean);
-        tokens.forEach(({ label, start, end }, i) => {
+        tokens.forEach(({ label, start, end, excluded }, i) => {
+          const action = excluded ? "Remove exclusion" : "Remove";
           const remove = () => {
             // Separate adjacent words even when the removed phrase had no surrounding spaces.
             query.value = [text.slice(0, start).trimEnd(), text.slice(end).trimStart()].join(" ").trim();
           };
           if (single) {
-            offer(`Remove “${label}”`, counts[i], query, remove);
+            offer(`${action} “${label}”`, counts[i], query, remove);
           } else {
-            offer(`Remove “${label}” and clear page type`, clearType[i], query, () => {
+            offer(`${action} “${label}” and clear page type`, clearType[i], query, () => {
               remove();
               type.value = "";
             });
-            offer(`Remove “${label}” and clear topic`, clearTopic[i], query, () => {
+            offer(`${action} “${label}” and clear topic`, clearTopic[i], query, () => {
               remove();
               topic.value = "";
             });
