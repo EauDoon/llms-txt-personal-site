@@ -268,7 +268,7 @@ def build_search(site_dir, cfg, entries):
     options = ''.join('<option value="%s">%s</option>' % (html.escape(topic_key(group['label']), quote=True), html.escape(group['label']))
                       for group in topic_groups(entries))
     body = '''<p>Search runs in this browser. The page URL stores your query and filters for sharing or reloading.</p>
-<p>Use several words to match all of them, or double quotes for an exact phrase.</p>
+<p>Use several words to match all of them, or double quotes for an exact phrase. Exclude a word or phrase with a leading minus, as in <code>train -bus -"late service"</code>.</p>
 <p>Pages matching more search terms in their title appear first.</p>
 <form role="search"><div><label for="query">Search published pages</label>
 <input id="query" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Title, topic, or phrase"></div>
