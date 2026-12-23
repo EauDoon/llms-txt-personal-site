@@ -38,9 +38,36 @@ class ArticleLinkTests(unittest.TestCase):
                                           'outside': ['outside', 'one', 'two'], 'start': ['start', 'one', 'two']})
         self.assertEqual(article_links(self.template, self.cfg, to='outside')['unreachable'],
                          ['one', 'start', 'two'])
-        for args in [{'to': 'draft'}, {'to': 'two', 'start': 'one'}, {'to': 'two', 'withdraw': ['one']}]:
+        for args in [{'to': 'draft'}, {'to': 'two', 'start': 'one'}, {'to': 'two', 'withdraw': ['two']}]:
             with self.assertRaises(ValueError):
                 article_links(self.template, self.cfg, **args)
+
+    def test_incoming_retirement_excludes_withdrawn_and_unreachable_readers(self):
+        writing = self.template / 'writing'
+        (writing / 'start.md').write_text('[Read](one.md) [Next](alt.md)', encoding='utf-8')
+        (writing / 'alt.md').write_text('[Then](final.md)', encoding='utf-8')
+        (writing / 'final.md').write_text('[End](two.md)', encoding='utf-8')
+        (writing / 'unrelated.md').write_text('No links', encoding='utf-8')
+        report = article_links(self.template, self.cfg, withdraw=['one'], to='two')
+        self.assertEqual(report['stranded'], [['outside', 'one', 'two']])
+        self.assertEqual(report['detours'], [{'before': ['start', 'one', 'two'],
+                                             'after': ['start', 'alt', 'final', 'two']}])
+        self.assertEqual(report['to'], 'two')
+        self.assertEqual(len(report['repairs']), 3)
+
+    def test_critical_pairs_only_report_joint_losses(self):
+        writing = self.template / 'writing'
+        (writing / 'start.md').write_text('[Read](one.md) [Alt](alt.md)', encoding='utf-8')
+        (writing / 'alt.md').write_text('[End](two.md)', encoding='utf-8')
+        (writing / 'one.md').write_text('[End](two.md) [Solo](solo.md)', encoding='utf-8')
+        (writing / 'solo.md').write_text('Only one route', encoding='utf-8')
+        pairs = lambda: article_links(self.template, self.cfg, 'start', critical_pairs=True)['critical_pairs']
+        self.assertEqual(pairs(), [{'withdraw': ['alt', 'one'], 'stranded': ['two']}])
+        (writing / 'start.md').write_text('[Direct](two.md) [Read](one.md) [Alt](alt.md)', encoding='utf-8')
+        self.assertEqual(pairs(), [])
+        for args in [dict(to='two'), dict(start='start', critical=True), dict(start='start', withdraw=['one'])]:
+            with self.assertRaises(ValueError):
+                article_links(self.template, self.cfg, critical_pairs=True, **args)
 
     def test_critical_ignores_detours_unreachable_articles_and_cycles(self):
         links = lambda: article_links(self.template, self.cfg, 'start', critical=True)['critical']
