@@ -4,6 +4,10 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
+The previous GitHub release was v1.0.0. The [changelog](https://github.com/EauDoon/llms-txt-personal-site/blob/main/CHANGELOG.md) also describes versions 2.0.0 to 2.9.0, which this release includes. If you come from v1.0.0, read the migration notes in [Review and package a revision](https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md).
+
 ### Design and setup
 
 - New design for every page. The homepage, core pages, writing, search, topics and error page share one stylesheet, `template/site.css`, with a common header and footer, light and dark versions, and a self-hosted font. No page loads anything from another host.
@@ -18,7 +22,7 @@ All notable changes to this template are recorded here. The format follows [Keep
 - The error page sends readers to HTML pages instead of Markdown files.
 - `python scripts/run_tests.py` runs the Python tests with one process per core. CI uses it, and now also checks that `example/` matches the template.
 
-Existing sites still build. A template without `site.css` keeps its own homepage, and its generated pages use a small built-in style. [Customize the site](docs/CUSTOMIZE.md#update-a-site-you-made-earlier) gives the steps to move to the new design.
+Existing sites still build. A template without `site.css` keeps its own homepage, and its generated pages use a small built-in style. [Customize the site](https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/CUSTOMIZE.md#update-a-site-you-made-earlier) gives the steps to move to the new design.
 
 ### Writing, search and review tools
 
@@ -300,6 +304,7 @@ The first versioned release. It declares the config keys, script commands, outpu
 - Forbidden strings no longer live in a tracked script and never appear in the gate's output.
 
 [Unreleased]: https://github.com/EauDoon/llms-txt-personal-site/commits/main
+[2.10.0]: https://github.com/EauDoon/llms-txt-personal-site/releases/tag/v2.10.0
 [2.9.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#hand-a-sealed-citation-case-to-a-release-custodian
 [2.8.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#act-on-a-citation-change
 [2.7.0]: https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md#review-articles-that-cite-changed-sources
