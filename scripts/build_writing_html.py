@@ -18,6 +18,7 @@ import os
 import re
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urlsplit
+import site_shell
 from build_sitemap import validate_last_updated
 
 WRITING_INDEX_BEGIN = "<!-- BEGIN GENERATED WRITING INDEX -->"
@@ -764,7 +765,7 @@ SHELL = """<!doctype html>
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="https://{domain}/writing/{slug}.html">
-<meta name="twitter:card" content="summary">
+{image}<meta name="twitter:card" content="summary">
 <script type="application/ld+json">
 {{
   "@context": "https://schema.org",
@@ -789,35 +790,51 @@ SHELL = """<!doctype html>
 }}
 </script>
 {style}
-<style>
-body {{ overflow-wrap: anywhere; }}
-:focus-visible {{ outline: 3px solid currentColor; outline-offset: 4px; }}
-.skip-link {{ position: absolute; left: 1rem; top: -5rem; background: white; color: black; padding: .5rem; }}
-.skip-link:focus {{ top: 1rem; }}
-pre, .table-scroll {{ overflow-x: auto; max-width: 100%; }}
-pre {{ padding: 1rem; background: var(--code-bg, #f4f6f9); }}
-h2, h3, h4 {{ scroll-margin-top: 1rem; }}
-.outline {{ border-left: 3px solid var(--line, #ddd); padding-left: 1rem; margin: 2rem 0; }}
-@media print {{ .skip-link, .outline {{ display: none; }} a {{ color: inherit; }} .wrap {{ max-width: none; padding: 0; }} }}
-</style>
 </head>
 <body>
-<a class="skip-link" href="#main-content">Skip to content</a>
-<div class="wrap">
-<p><a href="/">{name}</a> / <a href="/writing/{slug}.md">this page in Markdown</a></p>
-<nav aria-label="Writing navigation"><a href="/writing.html">All writing</a> · <a href="/topics.html">Topics</a> · <a href="/search.html">Search</a></nav>
-<p><a href="/feed.xml">Subscribe to the writing feed</a></p>
-<main id="main-content">
-<p>{reading}</p>
-{outline}
+<a class="skip" href="#main-content">Skip to content</a>
+{header}
+<main id="main-content"{layout}>
 {content}
 <!-- GENERATED RELATED WRITING -->
 </main>
-<footer><p>Contact: <a href="mailto:{email_uri}">{email}</a></p></footer>
-</div>
+{footer}
 </body>
 </html>
 """
+
+
+# Follows the homepage's own inline style on a template without site.css. That
+# style gave width and padding to a wrapper the articles no longer have.
+OLD_TEMPLATE_STYLE = """<style>
+body { box-sizing: border-box; max-width: 48rem; padding: 2rem 1.25rem; margin: auto; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+.skip { position: absolute; left: 1rem; top: -5rem; padding: .5rem; background: white; color: black; }
+.skip:focus { top: 1rem; }
+pre, .table-scroll { overflow-x: auto; max-width: 100%; }
+pre { padding: 1rem; background: var(--code-bg, transparent); }
+h2, h3, h4 { scroll-margin-top: 1rem; }
+.site-nav ul, .site-footer ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding: 0; list-style: none; }
+.meta span, .meta a { margin-right: .75rem; }
+.outline { border-left: 3px solid var(--line, #ddd); padding-left: 1rem; margin: 2rem 0; }
+@media print { nav, .skip { display: none; } a { color: inherit; } body { max-width: none; padding: 0; } }
+</style>"""
+
+
+def lay_out(content, outline="", meta="", title=""):
+    """Order one page for reading: title, facts about it, outline, then text.
+
+    title is the heading to supply when the Markdown has none of its own.
+    """
+    first = re.match(r"\s*(<h1\b[^>]*>.*?</h1>)", content, re.DOTALL)
+    head = ""
+    if first:
+        head, content = first[1], content[first.end():]
+    elif title and "<h1" not in content:
+        head = "<h1>%s</h1>" % html.escape(title)
+    if head or meta:
+        head = '<header class="page-head">%s%s</header>\n' % (head, '<p class="meta">%s</p>' % meta if meta else "")
+    return '%s%s<div class="prose">%s</div>' % (head, outline, content)
 
 
 def render_with_outline(md):
@@ -869,7 +886,11 @@ def article_outline(content):
 
 
 def render_page(slug, source, cfg, style=""):
-    """Render one writing page without requiring its slug to be a local filename."""
+    """Render one writing page without requiring its slug to be a local filename.
+
+    style replaces the shared stylesheet; run() passes the homepage's own
+    inline style when the template has no site.css.
+    """
     meta, md = parse_front_matter(source)
     title = article_title(meta, md, slug)
     content, outline = render_with_outline(md)
@@ -880,6 +901,13 @@ def render_page(slug, source, cfg, style=""):
     if published and published > modified:
         raise ValueError("article published date cannot follow updated date")
     language = cfg.get("SITE_LANGUAGE") or "en"
+    # Only dates the article declares are shown; the site date is in the footer.
+    declared = [("Published", published), ("Updated", modified if meta.get("updated") else None)]
+    facts = " ".join('<span>%s <time datetime="%s">%s</time></span>' % (label, value, value)
+                    for label, value in declared if value)
+    facts = (facts + " <span>%s</span>" % reading_estimate(md)).strip()
+    route = "/writing/%s.md" % quote(slug, safe="-._~")
+    image = site_shell.social_image(cfg)
     return SHELL.format(
         lang=html.escape(language, quote=True),
         lang_json=script_json(language),
@@ -889,8 +917,6 @@ def render_page(slug, source, cfg, style=""):
         slug=quote(slug, safe="-._~"),
         domain=html.escape(cfg.get("DOMAIN", ""), quote=True),
         name=html.escape(cfg.get("FULL_NAME", ""), quote=True),
-        email=html.escape(cfg.get("EMAIL", ""), quote=True),
-        email_uri=quote(cfg.get("EMAIL", ""), safe="@"),
         date=modified,
         published_line='"datePublished": %s,' % script_json(published) if published else "",
         title_json=script_json(title),
@@ -898,10 +924,12 @@ def render_page(slug, source, cfg, style=""):
         name_json=script_json(cfg.get("FULL_NAME", "")),
         title_role_json=script_json(cfg.get("JOB_TITLE", "")),
         about_json=", ".join(script_json(a) for a in about),
-        style=style,
-        content=content,
-        reading=reading_estimate(md),
-        outline=outline,
+        style=style or site_shell.head_assets(cfg),
+        image=image + "\n" if image else "",
+        header=site_shell.site_header(cfg, "writing"),
+        footer=site_shell.site_footer(cfg, route),
+        layout=' class="outlined"' if outline else "",
+        content=lay_out(content, outline, facts, title),
     )
 
 
@@ -920,13 +948,20 @@ def update_writing_index(site_dir, entries):
     )
     if not pattern.search(document):
         return
-    lines = [WRITING_INDEX_BEGIN, "<ul>"]
-    for slug, title in entries:
-        lines.append(
-            '  <li><a href="/writing/%s.html">%s</a></li>'
-            % (quote(slug, safe="-._~"), html.escape(title, quote=True))
-        )
-    lines.extend(("</ul>", WRITING_INDEX_END))
+    lines = [WRITING_INDEX_BEGIN]
+    if entries:
+        lines.append('<ul class="entries">')
+        for slug, title, summary, declared in entries:
+            lines.append(
+                '  <li><h3><a href="/writing/%s.html">%s</a></h3>%s%s</li>'
+                % (quote(slug, safe="-._~"), html.escape(title, quote=True),
+                   "<p>%s</p>" % html.escape(summary) if summary else "",
+                   '<p class="meta"><time datetime="{0}">{0}</time></p>'.format(declared) if declared else "")
+            )
+        lines.append("</ul>")
+    else:
+        lines.append("<p>No writing has been published yet.</p>")
+    lines.append(WRITING_INDEX_END)
     document = pattern.sub(lambda match: "\n".join(lines), document, count=1)
     with open(index_path, "w", encoding="utf-8", newline="") as output:
         output.write(document)
@@ -936,10 +971,10 @@ def run(site_dir, cfg):
     wr = os.path.join(site_dir, "writing")
     idx = os.path.join(site_dir, "index.html")
     style = ""
-    if os.path.exists(idx):
+    if not cfg.get("SHARED_DESIGN") and os.path.exists(idx):
         with open(idx, encoding="utf-8") as index:
             m = re.search(r"<style>.*?</style>", index.read(), re.DOTALL)
-        style = m.group(0) if m else ""
+        style = "%s\n%s" % (m.group(0), OLD_TEMPLATE_STYLE) if m else ""
 
     entries = []
     if os.path.isdir(wr):
@@ -951,9 +986,13 @@ def run(site_dir, cfg):
                 markdown = source.read()
             meta, body = parse_front_matter(markdown)
             title = article_title(meta, body, slug)
-            entries.append((slug, title))
+            entries.append((slug, title, article_description(meta, body),
+                            meta.get("updated") or meta.get("published") or ""))
             page = render_page(slug, markdown, cfg, style)
             with open(os.path.join(wr, slug + ".html"), "w", encoding="utf-8", newline="") as output:
                 output.write(page)
             print("  wrote writing/%s.html" % slug)
+    # The order of /writing.html: latest declared date first, then by title.
+    entries.sort(key=lambda entry: (entry[1].casefold(), entry[0]))
+    entries.sort(key=lambda entry: entry[3], reverse=True)
     update_writing_index(site_dir, entries)

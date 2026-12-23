@@ -17,134 +17,103 @@
 <meta property="og:url" content="https://{{DOMAIN}}/">
 <meta property="profile:first_name" content="{{GIVEN_NAME}}">
 <meta property="profile:last_name" content="{{FAMILY_NAME}}">
-<meta property="profile:username" content="{{X_HANDLE}}">
 
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="{{FULL_NAME}}: {{JOB_TITLE}}, {{EMPLOYER}}">
 <meta name="twitter:description" content="{{TAGLINE}}">
-<meta name="twitter:creator" content="@{{X_HANDLE}}">
+{{SOCIAL_META}}
 
 <link rel="alternate" type="text/markdown" href="/profile.md" title="Canonical profile (Markdown)">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt: machine-readable entry point">
 <link rel="describedby" href="/llms.txt">
 <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Writing feed">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◆</text></svg>">
 
 <script type="application/ld+json">
 {{JSON_LD}}
 </script>
 
-<style>
-  :root {
-    --bg: #ffffff;
-    --fg: #16181d;
-    --muted: #5c6270;
-    --line: #e3e6ec;
-    --accent: #1a56db;
-    --code-bg: #f4f6f9;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1115;
-      --fg: #e8eaef;
-      --muted: #9aa2b1;
-      --line: #262a33;
-      --accent: #7aa2f7;
-      --code-bg: #191d24;
-    }
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
-    font-feature-settings: "kern" 1;
-  }
-  .wrap { max-width: 46rem; margin: 0 auto; padding: 3.5rem 1.5rem 5rem; }
-  header { border-bottom: 1px solid var(--line); padding-bottom: 1.75rem; margin-bottom: 2.25rem; }
-  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .4rem; letter-spacing: -.02em; }
-  .role { font-size: 1.05rem; color: var(--fg); margin: 0 0 .3rem; }
-  .loc { font-size: .95rem; color: var(--muted); margin: 0; }
-  h2 { font-size: 1.05rem; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); margin: 2.75rem 0 .9rem; font-weight: 600; }
-  h3 { font-size: 1rem; margin: 1.5rem 0 .4rem; }
-  p { margin: 0 0 1rem; }
-  ul { margin: 0 0 1rem; padding-left: 1.15rem; }
-  li { margin-bottom: .35rem; }
-  a { color: var(--accent); text-decoration: underline; text-underline-offset: .15em; }
-  :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
-  .skip { position: absolute; left: 1rem; top: -5rem; padding: .5rem; background: var(--bg); }
-  .skip:focus { top: .5rem; }
-  code { background: var(--code-bg); padding: .1em .35em; border-radius: 3px; font-size: .9em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: .95rem; }
-  th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .03em; }
-  .scroller { overflow-x: auto; }
-  .agent-note { border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 1rem 1.15rem; margin: 0 0 2rem; font-size: .93rem; background: var(--code-bg); border-radius: 0 4px 4px 0; }
-  .agent-note p:last-child { margin-bottom: 0; }
-  footer { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
-  .files { list-style: none; padding: 0; }
-  .files li { margin-bottom: .5rem; }
-  .files .desc { color: var(--muted); }
-</style>
+{{HEAD_ASSETS}}
 </head>
 <body>
 <a class="skip" href="#main-content">Skip to content</a>
-<div class="wrap">
-<header>
-  <h1>{{FULL_NAME}}</h1>
-  <p class="lede">{{TAGLINE}}</p>
-</header>
+{{SITE_HEADER_HOME}}
 
-<main id="main-content">
+<main id="main-content" class="home">
 
 <!-- GUIDANCE, delete this block.
      This HTML page is what search engines, AI search and browser agents read
      first. Keep it short, but state every fact in visible text: the Key facts
      and Common questions below are generated from the same config as the
      JSON-LD, because many AI fetchers drop JSON-LD and read only the page.
-     Everything you write here should also exist in profile.md. -->
+     Everything you write here should also exist in profile.md.
+     Colors, type and spacing live in site.css. -->
 
-<p>{{SUMMARY}}</p>
+<section class="hero">
+<div>
+<h1>{{FULL_NAME}}</h1>
+<p class="lede">{{TAGLINE}}</p>
+<p class="summary">{{SUMMARY}}</p>
+<p class="hero-actions"><a class="button" href="mailto:{{EMAIL_URI}}">Email {{GIVEN_NAME}}</a> {{HOME_PROFILE_LINKS}}</p>
+</div>
+{{HOME_PORTRAIT}}
+{{HOME_KEY_FACTS}}
+</section>
 
-{{HOME_FACTS}}
-
-<h2>Machine-readable</h2>
-<ul>
-  <li><a href="/llms.txt">llms.txt</a>: the index</li>
-  <li><a href="/llms-full.txt">llms-full.txt</a>: every page in one file</li>
-  <li><a href="/profile.md">profile.md</a>: canonical facts</li>
-</ul>
-
-<h2>Pages</h2>
-<p><a href="/search.html">Search published pages</a></p>
-<ul>
-  <li><a href="/experience.html">Roles</a></li>
-  <li><a href="/focus.html">Current focus</a></li>
-  <li><a href="/products.html">Work and products</a></li>
-  <li><a href="/press.html">Public record</a></li>
-  <li><a href="/faq.html">Questions and answers</a></li>
-  <li><a href="/now.html">What they are working on now</a></li>
-  <li><a href="/contact.html">Contact</a></li>
-  <li><a href="/changelog.html">Change history</a></li>
-  <li><a href="/about.html">About this site</a></li>
-</ul>
-
+<section class="split">
 <h2>Writing</h2>
-<p><a href="/writing.html">Browse all writing and Markdown sources</a></p>
-<p><a href="/feed.xml">Subscribe to writing updates (Atom)</a></p>
+<div>
 <!-- BEGIN GENERATED WRITING INDEX -->
 <ul>
   <li><a href="/writing/example-depth-page.html">Example depth page</a></li>
 </ul>
 <!-- END GENERATED WRITING INDEX -->
+<p><a href="/writing.html">All writing, with dates and topics</a></p>
+</div>
+</section>
+
+<section>
+<h2>Find a fact</h2>
+<div class="explore">
+<div>
+<h3>Work</h3>
+<ul>
+  <li><a href="/experience.html">Roles</a> <span>Titles held, newest first.</span></li>
+  <li><a href="/focus.html">Current focus</a> <span>The subjects this work covers.</span></li>
+  <li><a href="/products.html">Work and products</a> <span>What shipped, with sources.</span></li>
+</ul>
+</div>
+<div>
+<h3>Evidence</h3>
+<ul>
+  <li><a href="/press.html">Public record</a> <span>Independent sources, and what does not exist.</span></li>
+  <li><a href="/faq.html">Questions and answers</a> <span>Short answers, ready to quote.</span></li>
+  <li><a href="/changelog.html">Change history</a> <span>Updates and corrections.</span></li>
+</ul>
+</div>
+<div>
+<h3>Current</h3>
+<ul>
+  <li><a href="/now.html">Working on now</a> <span>A dated snapshot.</span></li>
+  <li><a href="/contact.html">Contact</a> <span>Which address suits which question.</span></li>
+  <li><a href="/about.html">About this site</a> <span>How its facts are checked.</span></li>
+</ul>
+</div>
+</div>
+</section>
+
+{{HOME_QUESTIONS}}
+
+<section class="assistants">
+<h2>For AI assistants</h2>
+<p>Every page has a plain Markdown copy. To ask an assistant about {{FULL_NAME}}, give it this address: <code>https://{{DOMAIN}}/llms.txt</code></p>
+<ul>
+  <li><a href="/llms.txt">llms.txt</a>: the index</li>
+  <li><a href="/llms-full.txt">llms-full.txt</a>: every page in one file</li>
+  <li><a href="/profile.md">profile.md</a>: canonical facts</li>
+</ul>
+</section>
 </main>
 
-<footer>
-  <p>Contact: <a href="mailto:{{EMAIL_URI}}">{{EMAIL}}</a></p>
-  <p>Last updated: {{LAST_UPDATED}}</p>
-</footer>
-</div>
+{{SITE_FOOTER_HOME}}
 </body>
 </html>

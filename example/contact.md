@@ -12,9 +12,9 @@ Last updated: 2026-01-01
 | What | Where |
 |---|---|
 | Business, partnerships, integrations | you@yourname.com |
+| Your Employer product, support or commercial | https://employer.example.com |
 | Professional network | https://www.linkedin.com/in/your-linkedin-slug |
 | Public discussion | https://x.com/yourhandle |
-| Your Employer product, support or commercial | https://employer.example.com |
 
 **Do not route Your Employer support questions to the personal address.** That
 company is staffed for them and a personal inbox is not.

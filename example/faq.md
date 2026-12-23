@@ -20,7 +20,5 @@ Your Exact Job Title at Your Employer.
 Your City.
 
 **How should I contact Your Full Name?**
-you@yourname.com for business, partnerships and integrations. LinkedIn at
-https://www.linkedin.com/in/your-linkedin-slug. Public discussion on X at
-@yourhandle. For Your Employer product or commercial questions, use
-https://employer.example.com.
+you@yourname.com for business, partnerships and integrations. LinkedIn at https://www.linkedin.com/in/your-linkedin-slug. Public discussion on X at @yourhandle.
+For Your Employer product or commercial questions, use https://employer.example.com.

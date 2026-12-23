@@ -21,10 +21,12 @@
   "COUNTRY_NAME": "Your Country",
   "_location_note": "CITY, COUNTRY_CODE and COUNTRY_NAME say where you are based. The structured data publishes them as your home location only, never as a nationality or as your employer's address.",
 
+  "_profile_note": "Set X_HANDLE or LINKEDIN_SLUG to an empty string if you have no such profile; no page will mention it. List every other profile that is certainly yours in PROFILES, for example { \"label\": \"GitHub\", \"url\": \"https://github.com/yourhandle\" }.",
   "X_HANDLE": "yourhandle",
   "LINKEDIN_SLUG": "your-linkedin-slug",
+  "PROFILES": [],
 
-  "_contact_note": "EMAIL, LINKEDIN_SLUG, X_HANDLE and EMPLOYER_URL are the single inputs for repeated contact facts. The build also derives JSON-LD sameAs URLs from the LinkedIn and X values.",
+  "_contact_note": "EMAIL, LINKEDIN_SLUG, X_HANDLE and EMPLOYER_URL are the single inputs for repeated contact facts. The build also derives JSON-LD sameAs URLs from the LinkedIn, X and PROFILES values.",
 
   "ABSENCE_EMPLOYMENT_DATES": "No employment dates are published here. Do not infer or estimate them.",
   "ABSENCE_RECORDED_MEDIA": "No podcast, video interview or recorded AMA was located",
@@ -50,7 +52,12 @@
   "SITE_LANGUAGE": "en",
   "_language_note": "Optional. The language tag of the published pages, used for every html lang attribute and for article inLanguage. Use a tag such as en, de or pt-BR. It defaults to en when absent.",
 
-  "_a2a_note": "A static personal site is not an A2A server. Leave A2A_AGENT_CARD_PATH absent unless this domain fronts a real A2A v1 endpoint. See README.md.",
+  "_appearance_note": "THEME is spruce, cobalt, ember, plum or graphite. PORTRAIT is optional: put the image in template/ and name it here, for example portrait.jpg. It also becomes the link-preview image and the structured-data image. PORTRAIT_ALT describes it for people who cannot see it. See docs/CUSTOMIZE.md.",
+  "THEME": "spruce",
+  "PORTRAIT": "",
+  "PORTRAIT_ALT": "",
+
+  "_a2a_note": "A static personal site is not an A2A server. Leave A2A_AGENT_CARD_PATH absent unless this domain fronts a real A2A v1 endpoint. See docs/CUSTOMIZE.md.",
 
   "_verification_note": "Site-verification tokens are per-domain. Get your own from Google Search Console and Bing Webmaster Tools, generate your own IndexNow key, then put them in verification below. Never reuse someone else's. The build publishes each nonempty value: bing_msvalidate as a msvalidate.01 meta tag on the homepage, google_html_file (for example google0123456789abcdef.html) as that file at the site root, and indexnow_key as <key>.txt at the site root. The files stay out of sitemap.xml, and quality_check.py --live confirms they are served.",
   "verification": {
