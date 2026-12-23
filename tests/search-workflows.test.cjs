@@ -578,3 +578,49 @@ test('exclude words or complete phrases, with a literal fallback and recovery', 
   assert.equal(session.controls['#query'].value, 'city');
   assert.deepEqual(session.titles(), ['Station', 'Port']);
 });
+
+test('use published paths and exact filenames alone, with exclusions or with other terms', async () => {
+  const records = [
+    record('Station', 'train', {url:'/writing/june.html', source:'/writing/june.md', type:'article'}),
+    record('City', 'train', {url:'/june.html', source:'/june.md'}),
+    record('Port', 'boat', {url:'/writing/late-june.html'}),
+  ];
+  for (const term of ['writing/june.md', '/writing/june.html', 'train writing/june.html']) {
+    assert.deepEqual((await search(term, records)).titles(), ['Station']);
+  }
+  assert.deepEqual((await search('june.md', records)).titles(), ['Station', 'City']);
+  assert.deepEqual((await search('/june.md', records)).titles(), ['City']);
+  assert.deepEqual((await search('train -writing/june.md', records)).titles(), ['City']);
+  for (const term of ['une.html', 'writing/june', 'late-june.md', 'https://other.example/june.md']) {
+    assert.deepEqual((await search(term, records)).titles(), []);
+  }
+});
+
+test('relax a phrase without losing adjacent terms, exclusions or topic, with Back', async () => {
+  const travel = {topic_keys: ['travel']};
+  const records = [record('Station', 'city north station gate', travel), record('Pier', 'city north pier gate closed', travel),
+    record('Field', 'city gate north'), record('Port', 'city north', travel), record('Airport', 'gate north', travel)];
+  const s = await search('city«north gate» -closed', records);
+  const {controls, location, listeners} = s;
+  const topic = controls['#topic'];
+  topic.options.push({value: 'travel'});
+  topic.value = 'travel';
+  topic.listeners.change();
+  const before = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(s.titles(), []);
+  assert.deepEqual(buttons().map(b => b.textContent), [
+    'Search “north gate” as separate words (1 page)', 'Remove “north gate” (2 pages)']);
+  buttons()[0].listeners.click();
+  assert.deepEqual(s.titles(), ['Station']);
+  assert.equal(topic.value, 'travel');
+  assert.equal(controls['#query'].value, 'city north gate -closed');
+  location.href = before;
+  listeners.popstate();
+  assert.deepEqual(s.titles(), []);
+  assert.equal(controls['#query'].value, 'city«north gate» -closed');
+  for (const query of ['city "north -closed"', 'city "south gate"', 'city -"gate north" -north']) {
+    const other = await search(query, records);
+    assert.equal(other.controls['#search-recovery'].children.some(b => b.textContent.includes('separate words')), false);
+  }
+});
