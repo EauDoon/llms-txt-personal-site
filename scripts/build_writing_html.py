@@ -804,6 +804,21 @@ SHELL = """<!doctype html>
 """
 
 
+# Follows the homepage's own inline style on a template without site.css. That
+# style gave width and padding to a wrapper the articles no longer have.
+OLD_TEMPLATE_STYLE = """<style>
+body { box-sizing: border-box; max-width: 48rem; padding: 2rem 1.25rem; margin: auto; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+.skip { position: absolute; left: 1rem; top: -5rem; padding: .5rem; background: white; color: black; }
+.skip:focus { top: 1rem; }
+pre, .table-scroll { overflow-x: auto; max-width: 100%; }
+pre { padding: 1rem; background: var(--code-bg, transparent); }
+h2, h3, h4 { scroll-margin-top: 1rem; }
+.outline { border-left: 3px solid var(--line, #ddd); padding-left: 1rem; margin: 2rem 0; }
+@media print { nav, .skip { display: none; } a { color: inherit; } body { max-width: none; padding: 0; } }
+</style>"""
+
+
 def lay_out(content, outline="", meta="", title=""):
     """Order one page for reading: title, facts about it, outline, then text.
 
@@ -957,7 +972,7 @@ def run(site_dir, cfg):
     if not site_shell.has_file(cfg, "site.css") and os.path.exists(idx):
         with open(idx, encoding="utf-8") as index:
             m = re.search(r"<style>.*?</style>", index.read(), re.DOTALL)
-        style = m.group(0) if m else ""
+        style = "%s\n%s" % (m.group(0), OLD_TEMPLATE_STYLE) if m else ""
 
     entries = []
     if os.path.isdir(wr):

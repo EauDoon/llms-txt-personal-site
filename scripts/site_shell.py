@@ -66,7 +66,7 @@ pre,.table-scroll { overflow-x: auto; max-width: 100%; }
 
 
 def validate_theme(value):
-    if value not in THEMES:
+    if not isinstance(value, str) or value not in THEMES:
         raise ValueError("THEME must be one of: %s" % ", ".join(THEMES))
     return value
 
@@ -216,7 +216,7 @@ def shell_tokens(cfg):
         "SITE_HEADER": site_header(cfg),
         "SITE_HEADER_HOME": site_header(cfg, "index"),
         "SITE_FOOTER": site_footer(cfg),
-        "SITE_FOOTER_HOME": site_footer(cfg, "/profile.md", email=False),
+        "SITE_FOOTER_HOME": site_footer(cfg, "/profile.md" if has_file(cfg, "profile.md") else None, email=False),
         "SOCIAL_META": "\n".join(social),
         "HOME_PORTRAIT": portrait,
         "HOME_PROFILE_LINKS": "".join('<a rel="me" href="%s">%s</a>' % (esc(url, quote=True), esc(label))
