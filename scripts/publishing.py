@@ -102,11 +102,11 @@ def publication_exclusions(sources, fill, cfg):
     return excluded
 
 
-def review_articles(template, cfg):
+def review_articles(template, cfg, *, body_groups=None):
     """Read bounded article sources and report editorial work without mutation."""
     from build import fill, is_link_like
     from build_inventory import MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES
-    from build_writing_html import markdown_display
+    from build_writing_html import article_title, markdown_display
     template = Path(template)
     writing = template / 'writing'
     if not template.is_dir():
@@ -134,7 +134,8 @@ def review_articles(template, cfg):
                 source = path.read_text(encoding='utf-8')
                 raw, _ = article_metadata(source)
                 meta, body = article_metadata(fill(source, cfg))
-                record.update(status=raw['status'], title=meta.get('title') or path.stem,
+                text, heading = markdown_display(body, exclude_headings=True)
+                record.update(status=raw['status'], title=article_title(meta, body, path.stem, heading=heading),
                               published=meta.get('published'), updated=meta.get('updated'))
                 if path.parent != writing:
                     # The builder renders only writing/<name>.md and refuses a
@@ -159,10 +160,11 @@ def review_articles(template, cfg):
                         record['warnings'].append('add ' + key + ' metadata')
                 if not meta.get('updated'):
                     record['warnings'].append('review date uses site LAST_UPDATED; add updated for an article-specific date')
-                text, heading = markdown_display(body)
                 if meta.get('title') and heading and title_key(meta['title']) != title_key(heading):
                     record['warnings'].append('article heading differs from title metadata; review reader-facing identity')
-                if not text.strip() or text.strip() == (heading or '').strip():
+                if body_groups is not None and text.strip():
+                    body_groups.setdefault(title_key(text), []).append(record['path'])
+                if not text.strip():
                     record['warnings'].append('add article body before publication')
             except (OSError, UnicodeError, ValueError) as exc:
                 record['errors'].append(str(exc))

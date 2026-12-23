@@ -6,6 +6,7 @@ from urllib.parse import quote
 from build_catalog import page
 from build_writing_html import (
     markdown_display,
+    lay_out,
     render_with_outline,
     page_description,
     parse_front_matter,
@@ -26,7 +27,7 @@ def run(site_dir, cfg):
         if not heading:
             content = '<h1>%s</h1>' % html.escape(title) + content
         route = '/' + quote(source.name, safe='-._~')
-        content = outline + content + '<p><a href="%s">Read the original Markdown source</a></p>' % route
+        content = lay_out(content, outline)
         target.write_text(
             page(title, content, cfg, source=route, heading=False,
                  desc=page_description(rendered_text, heading=heading),

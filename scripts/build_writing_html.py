@@ -17,12 +17,13 @@ import json
 import os
 import re
 from html.parser import HTMLParser
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
+import site_shell
 from build_sitemap import validate_last_updated
 
 WRITING_INDEX_BEGIN = "<!-- BEGIN GENERATED WRITING INDEX -->"
 WRITING_INDEX_END = "<!-- END GENERATED WRITING INDEX -->"
-INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 CHARACTER_REFERENCE = re.compile(r'&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);')
 
 
@@ -31,7 +32,7 @@ def inline_parts(text):
     position = 0
     for match in INLINE_CODE.finditer(text):
         yield False, text[position:match.start()]
-        yield True, match[2]
+        yield True, match[2].replace("\n", " ")
         position = match.end()
     yield False, text[position:]
 
@@ -241,7 +242,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
     md = strip_guidance_comments(md)
     lines = md.split("\n")
     out, i = [], 0
-    marker_line = re.compile(r"^(\s*)([-*]|\d+\.)\s+(\S.*)$")
+    marker_line = re.compile(r"^(\s*)([-*+]|\d+\.|\d{1,9}\))\s+(\S.*)$")
     # Every open list keeps its last item open to contain any sublists.
     # Each level records the current item's text column and marker kind.
     lists = []
@@ -249,7 +250,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
     def close_list():
         _, kind = lists.pop()
         out[-1] += "</li>"
-        out.append("</ol>" if kind == "." else "</ul>")
+        out.append("</ol>" if kind in ".)" else "</ul>")
 
     def close():
         while lists:
@@ -333,7 +334,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 return hold("%s (%s)" % (alt, escaped_target))
             src = escaped_target if target == raw else html.escape(target, quote=True)
             # Apply the prose rules while literal code and entities are still held.
-            alt = re.sub(r"</?(?:strong|em)>", "", emphasis(alt))
+            alt = re.sub(r"</?(?:strong|em)>", "", emphasis(alt)).replace("\n", " ")
             return hold('<img src="%s" alt="%s">' % (src, alt))
         # One level of parentheses is part of the destination. Cutting at the
         # first ")" turns https://en.wikipedia.org/wiki/Foo_(bar) into a path
@@ -389,18 +390,26 @@ def _render_markdown(md, *, closed_url_underscores=None):
             s = s.replace(placeholder, rendered)
         for marker, code in literal_code:
             s = s.replace(marker, code)
-        return restore_entities(s)
+        return restore_entities(s.replace("\n", "<br>"))
 
     def table_cells(row):
         # Only an odd run of backslashes escapes a pipe, including at row end.
         cells, cell = [], []
         backslashes = 0
-        for char in row.removeprefix("|"):
-            if char == "|" and backslashes % 2 == 0:
+        # A literal pipe within a complete code span belongs to that cell.
+        # Unmatched backticks must not swallow a real column boundary.
+        row = row.removeprefix("|")
+        spans = iter(INLINE_CODE.finditer(row))
+        span = next(spans, None)
+        for index, char in enumerate(row):
+            if span and index == span.end():
+                span = next(spans, None)
+            in_code = span is not None and span.start() <= index
+            if char == "|" and backslashes % 2 == 0 and not in_code:
                 cells.append("".join(cell).strip())
                 cell.clear()
             else:
-                if char == "|":
+                if char == "|" and backslashes % 2:
                     cell.pop()  # Remove the escape before inline formatting.
                 cell.append(char)
             backslashes = backslashes + 1 if char == "\\" else 0
@@ -421,9 +430,24 @@ def _render_markdown(md, *, closed_url_underscores=None):
         header = table_cells(lines[index].strip())
         return header if len(header) == len(rules) else None
 
+    def flow(rows):
+        # Decide breaks only between lines in this block. A final marker
+        # cannot insert an extra line before a list, heading or blank line.
+        parts = []
+        for row in rows[:-1]:
+            value = row.strip()
+            if row.endswith("  "):
+                parts.append(value + "\n")
+            elif row.endswith("\\") and (len(row) - len(row.rstrip("\\"))) % 2:
+                parts.append(value[:-1] + "\n")
+            else:
+                parts.append(value + " ")
+        parts.append(rows[-1].strip())
+        return inline("".join(parts))
+
     def list_item(match):
         nonlocal i
-        spaces, marker, text = match.groups()
+        spaces, marker, _ = match.groups()
         indent = len(spaces.expandtabs(4))
         column = len(match.string[:match.start(3)].expandtabs(4))
         kind = marker[-1]
@@ -437,7 +461,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
             _, previous = lists[-1]
             # As before, changing bullet style starts a separate list
             # after a blank line. Switching to or from numbers always does.
-            new_list = kind != previous and ("." in (previous, kind) or not lines[i - 1].strip())
+            new_list = kind != previous and (previous in ".)" or kind in ".)" or not lines[i - 1].strip())
             if new_list:
                 close_list()
             else:
@@ -445,7 +469,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
                 lists.pop()
 
         if new_list:
-            if kind == ".":
+            if kind in ".)":
                 # A resumed ordered list keeps its number. Nine digits is
                 # the CommonMark limit.
                 number = marker[:-1].lstrip("0") or "0"
@@ -454,16 +478,16 @@ def _render_markdown(md, *, closed_url_underscores=None):
             else:
                 out.append("<ul>")
         lists.append((column, kind))
-        buf = [text]
+        buf = [lines[i][match.start(3):]]
         i += 1
         while i < len(lines):
             line, stripped = lines[i], lines[i].strip()
             if (not stripped or not line[0].isspace()
-                    or re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", stripped)):
+                    or re.match(r"^(#{1,6}\s|[-*+]\s|\d+\.\s|\d{1,9}\)\s|\||>|`{3,}|~{3,}|---$)", stripped)):
                 break
-            buf.append(stripped)
+            buf.append(line)
             i += 1
-        out.append("<li>%s" % inline(" ".join(buf)))
+        out.append("<li>%s" % flow(buf))
 
     while i < len(lines):
         ln = lines[i]
@@ -499,12 +523,40 @@ def _render_markdown(md, *, closed_url_underscores=None):
             out.append("<h%d>%s</h%d>" % (lvl, inline(m.group(2)), lvl))
             i += 1; continue
 
-        if s.startswith("> "):
+        if s.startswith(("> ", ">\t")):
             close()
-            buf = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                buf.append(lines[i].strip().lstrip(">").strip()); i += 1
-            out.append("<blockquote><p>%s</p></blockquote>" % inline(" ".join(buf)))
+            quote, paragraph = [], []
+            depth = 0
+            has_list = False
+            while True:
+                line = lines[i].strip() if i < len(lines) else ""
+                prefix = re.match(r"(?:>(?:[ \t]+|$))+", line)
+                level = prefix[0].count(">") if prefix else 0
+                text = line[prefix.end():] if prefix else ""
+                if paragraph and (level != depth or (not text and not has_list)):
+                    if has_list:
+                        # The prefix already consumed all reply markers. Reuse
+                        # the list parser at this depth, including blank lines.
+                        quote.append(_render_markdown("\n".join(paragraph),
+                                                      closed_url_underscores=closed_url_underscores))
+                    else:
+                        quote.append("<p>%s</p>" % flow(paragraph))
+                    paragraph.clear()
+                    has_list = False
+                quote.append("<blockquote>" * (level - depth) if level > depth
+                             else "</blockquote>" * (depth - level))
+                if not level:
+                    break
+                depth = level
+                if text or has_list:
+                    # Strip just one space after the final marker so nested
+                    # items retain their indentation relative to the parent.
+                    start = prefix[0].rfind(">") + 2
+                    body = lines[i].lstrip()[start:]
+                    has_list = has_list or bool(marker_line.match(body))
+                    paragraph.append(body)
+                i += 1
+            out.append("".join(quote))
             continue
 
         # table
@@ -515,7 +567,7 @@ def _render_markdown(md, *, closed_url_underscores=None):
             i += 2
             while i < len(lines):
                 row = lines[i].strip()
-                if "|" not in row or re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|>|`{3,}|~{3,})", row):
+                if "|" not in row or re.match(r"^(#{1,6}\s|[-*+]\s|\d+\.\s|\d{1,9}\)\s|>|`{3,}|~{3,})", row):
                     break
                 cells = table_cells(row)
                 if not row.startswith("|") and len(cells) == 1:
@@ -532,25 +584,34 @@ def _render_markdown(md, *, closed_url_underscores=None):
 
         close()
         buf = []
-        while i < len(lines) and lines[i].strip() and not table_header(i) and not re.match(r"^(#{1,6}\s|[-*]\s|\d+\.\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
-            buf.append(lines[i].strip()); i += 1
+        tag = "p"
+        while i < len(lines) and lines[i].strip() and not table_header(i):
+            # A Setext underline belongs only to the paragraph immediately
+            # above it. A separate --- is still a horizontal rule.
+            if buf and re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", lines[i]):
+                tag = "h1" if lines[i].lstrip().startswith("=") else "h2"
+                i += 1
+                break
+            if re.match(r"^(#{1,6}\s|[-*+]\s|\d+\.\s|\d{1,9}\)\s|\||>|`{3,}|~{3,}|---$)", lines[i].strip()):
+                break
+            buf.append(lines[i]); i += 1
         # A reserved block prefix is not necessarily a valid block. Consume it
         # as literal paragraph text when none of the block parsers matched so
         # malformed table or quote-like prose cannot stall the renderer.
         if not buf:
             buf.append(s); i += 1
-        out.append("<p>%s</p>" % inline(" ".join(buf)))
+        out.append("<%s>%s</%s>" % (tag, flow(buf), tag))
 
     close()
     return "\n".join(out)
 
 
-def markdown_display(md, *, prose_only=False):
+def markdown_display(md, *, prose_only=False, exclude_headings=False):
     """Return rendered text and the first real H1's text from one HTML parse."""
-    return _rendered_display(md_to_html(md), prose_only=prose_only)
+    return _rendered_display(md_to_html(md), prose_only=prose_only, exclude_headings=exclude_headings)
 
 
-def _rendered_display(content, *, prose_only=False):
+def _rendered_display(content, *, prose_only=False, exclude_headings=False):
     class Text(HTMLParser):
         def __init__(self):
             super().__init__(convert_charrefs=True)
@@ -560,12 +621,15 @@ def _rendered_display(content, *, prose_only=False):
             self.image_paragraph = None
 
         def handle_starttag(self, tag, attrs):
-            if prose_only and tag in {"pre", "table", "h1", "h2", "h3", "h4", "h5", "h6"}:
+            if ((prose_only and tag in {"pre", "table"}) or
+                    ((prose_only or exclude_headings) and tag in {"h1", "h2", "h3", "h4", "h5", "h6"})):
                 self.skip_block = tag
             if tag == "h1" and not self.heading_done:
                 self.in_heading = True
             if prose_only and tag == "p":
                 self.image_paragraph = len(self.parts)
+            if tag == "br" and self.skip_block is None:
+                self.parts.append("\n")
             if tag == "img":
                 alt = dict(attrs).get("alt") or ""
                 if self.skip_block is None:
@@ -612,13 +676,14 @@ def first_sentence(text):
 
     A period inside an email or hostname is not a boundary: the next word
     there is lowercase. A new sentence in this site's prose starts with a
-    capital letter. A closing quote or parenthesis can sit between the stop
+    capital letter. Full-width sentence marks can end a sentence without
+    intervening whitespace. A closing quote or parenthesis can sit between the stop
     and that next sentence, as in `now." Then` or `final. (See`.
     """
     text = " ".join(text.split())
     # Keep the stop and any closing quote or parenthesis. Splitting on that
     # closer would publish `now.` and drop the quote that belongs to it.
-    match = re.search(r'(?<=[.!?])[\'")\]]*(?=\s+[A-Z("])', text)
+    match = re.search(r"""(?<=[.!?])['")\]]*(?=\s+[A-Z("])|[。！？]+[’”」』）】》"']*""", text)
     return text[:match.end()] if match else text
 
 
@@ -642,6 +707,15 @@ def page_description(rendered, heading=None):
             continue
         return first_sentence(line)
     return ""
+
+
+def article_title(meta, body, slug, *, heading=None):
+    """Prefer an explicit title, then the first visible H1, then the file stem."""
+    if meta.get("title"):
+        return meta["title"]
+    if heading is None:
+        heading = markdown_display(body)[1]
+    return heading or slug.replace("-", " ").title()
 
 
 def article_description(meta, body):
@@ -691,7 +765,7 @@ SHELL = """<!doctype html>
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="https://{domain}/writing/{slug}.html">
-<meta name="twitter:card" content="summary">
+{image}<meta name="twitter:card" content="summary">
 <script type="application/ld+json">
 {{
   "@context": "https://schema.org",
@@ -716,35 +790,51 @@ SHELL = """<!doctype html>
 }}
 </script>
 {style}
-<style>
-body {{ overflow-wrap: anywhere; }}
-:focus-visible {{ outline: 3px solid currentColor; outline-offset: 4px; }}
-.skip-link {{ position: absolute; left: 1rem; top: -5rem; background: white; color: black; padding: .5rem; }}
-.skip-link:focus {{ top: 1rem; }}
-pre, .table-scroll {{ overflow-x: auto; max-width: 100%; }}
-pre {{ padding: 1rem; background: var(--code-bg, #f4f6f9); }}
-h2, h3, h4 {{ scroll-margin-top: 1rem; }}
-.outline {{ border-left: 3px solid var(--line, #ddd); padding-left: 1rem; margin: 2rem 0; }}
-@media print {{ .skip-link, .outline {{ display: none; }} a {{ color: inherit; }} .wrap {{ max-width: none; padding: 0; }} }}
-</style>
 </head>
 <body>
-<a class="skip-link" href="#main-content">Skip to content</a>
-<div class="wrap">
-<p><a href="/">{name}</a> / <a href="/writing/{slug}.md">this page in Markdown</a></p>
-<nav aria-label="Writing navigation"><a href="/writing.html">All writing</a> · <a href="/topics.html">Topics</a> · <a href="/search.html">Search</a></nav>
-<p><a href="/feed.xml">Subscribe to the writing feed</a></p>
-<main id="main-content">
-<p>{reading}</p>
-{outline}
+<a class="skip" href="#main-content">Skip to content</a>
+{header}
+<main id="main-content"{layout}>
 {content}
 <!-- GENERATED RELATED WRITING -->
 </main>
-<footer><p>Contact: <a href="mailto:{email_uri}">{email}</a></p></footer>
-</div>
+{footer}
 </body>
 </html>
 """
+
+
+# Follows the homepage's own inline style on a template without site.css. That
+# style gave width and padding to a wrapper the articles no longer have.
+OLD_TEMPLATE_STYLE = """<style>
+body { box-sizing: border-box; max-width: 48rem; padding: 2rem 1.25rem; margin: auto; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+.skip { position: absolute; left: 1rem; top: -5rem; padding: .5rem; background: white; color: black; }
+.skip:focus { top: 1rem; }
+pre, .table-scroll { overflow-x: auto; max-width: 100%; }
+pre { padding: 1rem; background: var(--code-bg, transparent); }
+h2, h3, h4 { scroll-margin-top: 1rem; }
+.site-nav ul, .site-footer ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding: 0; list-style: none; }
+.meta span, .meta a { margin-right: .75rem; }
+.outline { border-left: 3px solid var(--line, #ddd); padding-left: 1rem; margin: 2rem 0; }
+@media print { nav, .skip { display: none; } a { color: inherit; } body { max-width: none; padding: 0; } }
+</style>"""
+
+
+def lay_out(content, outline="", meta="", title=""):
+    """Order one page for reading: title, facts about it, outline, then text.
+
+    title is the heading to supply when the Markdown has none of its own.
+    """
+    first = re.match(r"\s*(<h1\b[^>]*>.*?</h1>)", content, re.DOTALL)
+    head = ""
+    if first:
+        head, content = first[1], content[first.end():]
+    elif title and "<h1" not in content:
+        head = "<h1>%s</h1>" % html.escape(title)
+    if head or meta:
+        head = '<header class="page-head">%s%s</header>\n' % (head, '<p class="meta">%s</p>' % meta if meta else "")
+    return '%s%s<div class="prose">%s</div>' % (head, outline, content)
 
 
 def render_with_outline(md):
@@ -757,6 +847,7 @@ def article_outline(content):
     """Add stable unique fragment IDs to rendered headings, excluding code."""
     used = {"main-content"}
     entries = []
+    local_targets = {}
     def heading(match):
         level, label = match.groups()
         # Keep old bookmarks stable even when an image names the heading.
@@ -766,12 +857,28 @@ def article_outline(content):
         while identifier in used:
             identifier = "%s-%d" % (base, suffix); suffix += 1
         used.add(identifier)
+        # A translated heading can have an ASCII bookmark like "section".
+        # Keep that bookmark. Only redirect an exact, unambiguous local label.
+        name = plain.strip()
+        if not name.isascii():
+            local_targets[name] = identifier if name not in local_targets else None
         if level != "1":
             title = _rendered_display(_plain_image_codes(label))[0] if "<img " in label else plain
             title = title.strip() or "Section %d" % (len(entries) + 1)
             entries.append('<li><a href="#%s">%s</a></li>' % (identifier, html.escape(title)))
         return '<h%s id="%s">%s</h%s>' % (level, identifier, label, level)
     content = re.sub(r"<h([1-6])>(.*?)</h\1>", heading, content)
+
+    def local_link(match):
+        try:
+            name = unquote(html.unescape(match[1]), errors="strict")
+        except UnicodeDecodeError:
+            return match[0]
+        target = local_targets.get(name)
+        return '<a href="#%s">' % target if target else match[0]
+
+    if local_targets:
+        content = re.sub(r'<a href="#([^"]+)">', local_link, content)
     content = content.replace("<table>", '<div class="table-scroll" role="region" aria-label="Article table" tabindex="0"><table>')
     content = content.replace("</table>", "</table></div>")
     outline = '<nav class="outline" aria-label="On this page"><p>On this page</p><ul>%s</ul></nav>' % "".join(entries) if entries else ""
@@ -779,9 +886,13 @@ def article_outline(content):
 
 
 def render_page(slug, source, cfg, style=""):
-    """Render one writing page without requiring its slug to be a local filename."""
+    """Render one writing page without requiring its slug to be a local filename.
+
+    style replaces the shared stylesheet; run() passes the homepage's own
+    inline style when the template has no site.css.
+    """
     meta, md = parse_front_matter(source)
-    title = meta.get("title") or slug.replace("-", " ").title()
+    title = article_title(meta, md, slug)
     content, outline = render_with_outline(md)
     desc = article_description(meta, md)
     about = [a.strip() for a in meta.get("about", "").split(",") if a.strip()]
@@ -790,6 +901,13 @@ def render_page(slug, source, cfg, style=""):
     if published and published > modified:
         raise ValueError("article published date cannot follow updated date")
     language = cfg.get("SITE_LANGUAGE") or "en"
+    # Only dates the article declares are shown; the site date is in the footer.
+    declared = [("Published", published), ("Updated", modified if meta.get("updated") else None)]
+    facts = " ".join('<span>%s <time datetime="%s">%s</time></span>' % (label, value, value)
+                    for label, value in declared if value)
+    facts = (facts + " <span>%s</span>" % reading_estimate(md)).strip()
+    route = "/writing/%s.md" % quote(slug, safe="-._~")
+    image = site_shell.social_image(cfg)
     return SHELL.format(
         lang=html.escape(language, quote=True),
         lang_json=script_json(language),
@@ -799,8 +917,6 @@ def render_page(slug, source, cfg, style=""):
         slug=quote(slug, safe="-._~"),
         domain=html.escape(cfg.get("DOMAIN", ""), quote=True),
         name=html.escape(cfg.get("FULL_NAME", ""), quote=True),
-        email=html.escape(cfg.get("EMAIL", ""), quote=True),
-        email_uri=quote(cfg.get("EMAIL", ""), safe="@"),
         date=modified,
         published_line='"datePublished": %s,' % script_json(published) if published else "",
         title_json=script_json(title),
@@ -808,10 +924,12 @@ def render_page(slug, source, cfg, style=""):
         name_json=script_json(cfg.get("FULL_NAME", "")),
         title_role_json=script_json(cfg.get("JOB_TITLE", "")),
         about_json=", ".join(script_json(a) for a in about),
-        style=style,
-        content=content,
-        reading=reading_estimate(md),
-        outline=outline,
+        style=style or site_shell.head_assets(cfg),
+        image=image + "\n" if image else "",
+        header=site_shell.site_header(cfg, "writing"),
+        footer=site_shell.site_footer(cfg, route),
+        layout=' class="outlined"' if outline else "",
+        content=lay_out(content, outline, facts, title),
     )
 
 
@@ -830,13 +948,20 @@ def update_writing_index(site_dir, entries):
     )
     if not pattern.search(document):
         return
-    lines = [WRITING_INDEX_BEGIN, "<ul>"]
-    for slug, title in entries:
-        lines.append(
-            '  <li><a href="/writing/%s.html">%s</a></li>'
-            % (quote(slug, safe="-._~"), html.escape(title, quote=True))
-        )
-    lines.extend(("</ul>", WRITING_INDEX_END))
+    lines = [WRITING_INDEX_BEGIN]
+    if entries:
+        lines.append('<ul class="entries">')
+        for slug, title, summary, declared in entries:
+            lines.append(
+                '  <li><h3><a href="/writing/%s.html">%s</a></h3>%s%s</li>'
+                % (quote(slug, safe="-._~"), html.escape(title, quote=True),
+                   "<p>%s</p>" % html.escape(summary) if summary else "",
+                   '<p class="meta"><time datetime="{0}">{0}</time></p>'.format(declared) if declared else "")
+            )
+        lines.append("</ul>")
+    else:
+        lines.append("<p>No writing has been published yet.</p>")
+    lines.append(WRITING_INDEX_END)
     document = pattern.sub(lambda match: "\n".join(lines), document, count=1)
     with open(index_path, "w", encoding="utf-8", newline="") as output:
         output.write(document)
@@ -846,10 +971,10 @@ def run(site_dir, cfg):
     wr = os.path.join(site_dir, "writing")
     idx = os.path.join(site_dir, "index.html")
     style = ""
-    if os.path.exists(idx):
+    if not cfg.get("SHARED_DESIGN") and os.path.exists(idx):
         with open(idx, encoding="utf-8") as index:
             m = re.search(r"<style>.*?</style>", index.read(), re.DOTALL)
-        style = m.group(0) if m else ""
+        style = "%s\n%s" % (m.group(0), OLD_TEMPLATE_STYLE) if m else ""
 
     entries = []
     if os.path.isdir(wr):
@@ -859,11 +984,15 @@ def run(site_dir, cfg):
             slug = f[:-3]
             with open(os.path.join(wr, f), encoding="utf-8") as source:
                 markdown = source.read()
-            meta, _ = parse_front_matter(markdown)
-            title = meta.get("title") or slug.replace("-", " ").title()
-            entries.append((slug, title))
+            meta, body = parse_front_matter(markdown)
+            title = article_title(meta, body, slug)
+            entries.append((slug, title, article_description(meta, body),
+                            meta.get("updated") or meta.get("published") or ""))
             page = render_page(slug, markdown, cfg, style)
             with open(os.path.join(wr, slug + ".html"), "w", encoding="utf-8", newline="") as output:
                 output.write(page)
             print("  wrote writing/%s.html" % slug)
+    # The order of /writing.html: latest declared date first, then by title.
+    entries.sort(key=lambda entry: (entry[1].casefold(), entry[0]))
+    entries.sort(key=lambda entry: entry[3], reverse=True)
     update_writing_index(site_dir, entries)

@@ -255,9 +255,111 @@ class IdentityEvalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["custom\tWhere does Your Full Name work?"])
 
+    def test_complete_answer_sets_compare_per_question_under_one_config(self):
+        questions = load_eval(DATA, EXAMPLE_CONFIG)["questions"]
+        gold = {q["id"]: q["gold_answer"] for q in questions}
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / "old.json"
+            new = Path(directory) / "new.json"
+            old.write_text(json.dumps(dict(gold, full_name="missing")), encoding="utf-8")
+            new.write_text(json.dumps(dict(reversed(list(gold.items())))), encoding="utf-8-sig")
+            args = ["--config", str(EXAMPLE_CONFIG_PATH), "--answers", str(new)]
+            self.assertEqual(run_scorer(*args).returncode, 0)
+            new.write_text(json.dumps(dict(gold, current_title=gold["current_title"] + " Previous title")))
+            result = run_scorer(*args, "--compare-to", str(old))
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["passed_count"], 9)
+            self.assertEqual(report["comparison"], {"previous_passed_count": 9,
+                                                     "regressed": ["current_title"], "recovered": ["full_name"]})
+            for value in [dict(gold, full_name=" "), dict(gold, extra="other"), {}, dict(gold, full_name=42)]:
+                old.write_text(json.dumps(value))
+                invalid = run_scorer(*args, "--compare-to", str(old))
+                self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
+            new.write_text('{"x":"a", "x":"b"}')
+            self.assertIn("duplicate answer ID", run_scorer(*args).stderr)
+
     @staticmethod
     def normalized(value: str) -> str:
         return " ".join(value.casefold().split())
+
+
+    def test_scoring_keeps_sources_separate_from_answer_omissions_and_new_errors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build = root / "build"
+            build.mkdir()
+            data, before, after = (root / name for name in ("data.json", "old.json", "new.json"))
+            data.write_text(json.dumps({"questions": [{
+                "id": "bio", "question": "What?", "gold_answer": "red blue green",
+                "source_files": ["site/story.md", "missing.md"], "must_include": ["red", "blue", "green"],
+                "must_not_match": ["orange[0-9]"]}]}))
+            (build / "story.md").write_text("RED")
+            (build / "unrelated.md").write_text("green blue")
+            before.write_text('{"bio":"red"}')
+            after.write_text('{"bio":"blue orange7"}')
+            args = ["--data", str(data), "--answers", str(after)]
+            compare = ["--compare-to", str(before), "--fail-on-new-errors"]
+            diagnose = ["--diagnose-sources", str(build)]
+            result = run_scorer(*args, *compare, *diagnose)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["comparison"]["regressed"], [])
+            self.assertEqual(report["newErrors"], [{"question_id": "bio", "missing": ["red"],
+                                                    "contradictions": ["orange[0-9]"]}])
+            self.assertEqual(report["diagnostics"], [{"question_id": "bio", "missingFiles": ["missing.md"],
+                "missingFromAnswer": [{"phrase": "red", "files": ["story.md"]}],
+                "missingFromSources": ["blue"], "missingFromBoth": ["green"]}])
+            before.write_bytes(after.read_bytes())
+            same = run_scorer(*args, *compare)
+            self.assertEqual(same.returncode, 0)
+            self.assertFalse(json.loads(same.stdout)["passed"])
+            before.write_text("{}")
+            for extra in (compare, ["--fail-on-new-errors"], diagnose * 2, ["--diagnose-sources", str(data)]):
+                failed = run_scorer(*args, *extra)
+                self.assertEqual((failed.returncode, failed.stdout), (2, ""))
+
+    def test_audit_uses_named_files_and_filled_phrases(self):
+        args = ["--config", str(EXAMPLE_CONFIG_PATH), "--audit-sources"]
+        base = run_scorer(*args, str(ROOT / "example"))
+        self.assertEqual(base.returncode, 0, base.stderr)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "build"
+            shutil.copytree(ROOT / "example", root)
+            page = root / "profile.md"
+            email = EXAMPLE_CONFIG["EMAIL"]
+            page.write_text(page.read_text(encoding="utf-8").replace(email, ""), encoding="utf-8")
+            (root / "other.txt").write_text(email, encoding="utf-8")
+            result = run_scorer(*args, str(root))
+            self.assertEqual(result.returncode, 1)
+            failed = [row for row in json.loads(result.stdout)["results"] if not row["passed"]]
+            self.assertEqual([(r["question_id"], r["missing"]) for r in failed], [("contact_email", [email])])
+
+    def test_repeated_source_modes_and_empty_question_sets_are_errors(self):
+        for mode in (["--audit-sources", str(ROOT / "example")],
+                     ["--source-changes", str(ROOT / "example"), str(ROOT / "example")]):
+            self.assertEqual(run_scorer(*mode, *mode).returncode, 2)
+            with tempfile.TemporaryDirectory() as folder:
+                data = Path(folder) / "empty.json"
+                data.write_text('{"questions": []}', encoding="utf-8")
+                result = run_scorer("--data", str(data), *mode)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+
+    def test_queue_tracks_edits_and_missing_pages_without_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = ROOT / "example"
+            new = Path(folder) / "site"
+            shutil.copytree(old, new)
+            (new / "press.md").unlink()
+            (new / "now.md").write_text("New", encoding="utf-8")
+            (new / "other.md").write_text("Unrelated", encoding="utf-8")
+            result = run_scorer("--config", str(EXAMPLE_CONFIG_PATH), "--source-changes", str(old), str(new))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {
+                "changed": ["now.md"], "removed": ["press.md"], "added": [],
+                "questions": ["current_role_location", "podcast_absence"],
+            })
 
 
 if __name__ == "__main__":

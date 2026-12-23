@@ -1,8 +1,71 @@
 # Changelog
 
-All notable changes to this template are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version describes the public contract: the `site.config.json` keys, the script commands and options, the output layout under `site/`, and the quality gate's default rules. See "Versioning and releases" in the [README](README.md).
+All notable changes to this template are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version describes the public contract: the `site.config.json` keys, the script commands and options, the output layout under `site/`, and the quality gate's default rules.
 
 ## [Unreleased]
+
+### Design and setup
+
+- New design for every page. The homepage, core pages, writing, search, topics and error page share one stylesheet, `template/site.css`, with a common header and footer, light and dark versions, and a self-hosted font. No page loads anything from another host.
+- Choose a color theme with `THEME`: `spruce`, `cobalt`, `ember`, `plum` or `graphite`.
+- Add a portrait with `PORTRAIT` and `PORTRAIT_ALT`. It appears on the homepage, in link previews and in the structured data.
+- `LINKEDIN_SLUG` and `X_HANDLE` are now optional. Before this, a person without one of those accounts could not build the site. Set the key to `""` and no page mentions it.
+- List GitHub, Mastodon, ORCID and other accounts in `PROFILES`. They reach the profile, contact, press and question pages and the structured data.
+- `python scripts/preview.py` builds in memory and serves the site locally with the shipped security headers. It reloads open pages when you save, and shows build errors without losing the last good version. It works before any fact is confirmed.
+- `python scripts/preview.py --demo` shows a finished site for a fictional person, from the new `demo/` folder.
+- Articles show their declared dates and reading time under the title. The homepage lists writing newest first with summaries.
+- Search excerpts start and end on whole words.
+- The error page sends readers to HTML pages instead of Markdown files.
+- `python scripts/run_tests.py` runs the Python tests with one process per core. CI uses it, and now also checks that `example/` matches the template.
+
+Existing sites still build. A template without `site.css` keeps its own homepage, and its generated pages use a small built-in style. [Customize the site](docs/CUSTOMIZE.md#update-a-site-you-made-earlier) gives the steps to move to the new design.
+
+### Writing, search and review tools
+
+- Find pages by published path or filename. Recover a search by loosening one quoted phrase while keeping all other terms and filters.
+
+- Trace lost routes and detours into a destination after withdrawals. Find pairs of articles whose joint withdrawal breaks a reading path.
+
+- Exclude words and quoted phrases from reader searches. When a phrase has no exact matches, try all its words separately without dropping filters.
+
+- Trace reading paths into a chosen article and rank single article withdrawals by how many other articles would lose their route.
+
+- Search for exact phrases pasted with curly double quotes or guillemets. When no single change can restore results, offer a counted choice to drop one term and clear one filter together.
+
+- End automatic article summaries at full-width sentence marks. Resolve same-page links to unique translated headings while keeping existing bookmarks.
+- Keep steps and nested bullets inside quotations. Preserve pipes inside inline code in article tables.
+
+- Preserve deliberate line breaks in article prose, quotations and lists. Render parenthesized steps and plus-sign bullets as nested lists.
+
+- Resolve relative links against the first HTML base URL and recognize legacy named anchors, top-of-page links and text fragment directives in navigation and artifact checks.
+
+- Catch new missing facts and contradictions in answers that already failed, and separate answer omissions from gaps in the named build files.
+
+- Detect newly broken links against a previous build and plan the minimum links needed to reconnect unreachable pages.
+
+- Preview lost reading paths before withdrawing articles and list reviews coming due within a chosen number of days.
+
+- Check required identity phrases in their named source pages and select questions to rerun after a rebuild.
+
+- Review lost HTML bookmarks and exact or ambiguous file moves before replacing site output.
+
+- Compare reader routes against an earlier build and preview page closures with the navigation CLI.
+
+- Score a complete JSON answer set offline and compare it with a previous set to find individual recoveries and regressions.
+
+- Article review checks for duplicate titles using the same heading and filename fallbacks as the site. Strict review also catches published outlines with headings but no body.
+
+- See how many pages would match after removing one word or quoted phrase. Choose a suggestion to keep the rest of the query and both filters.
+
+- Recover matching pages from an empty search by clearing just the filters that hide them. Each option shows the number of pages it restores.
+
+- Recognize underlined Markdown titles and sections in pages, outlines, search and feeds. Automatic summaries skip the heading and its underline.
+
+- Show a second search excerpt when a matching word or quoted phrase falls outside the first passage.
+
+- Articles without title metadata now use their first rendered H1 across the page, indexes, search and Atom feed. The filename remains the fallback for a page without a heading.
+
+- Keep replies and quoted paragraphs separate in articles, search and the feed. A comparison such as `>5 minutes` after a quote keeps its greater-than sign.
 
 - Find quoted phrases such as `"20 km"` even when the author uses a nonbreaking space or several spaces between words.
 

@@ -1,6 +1,6 @@
 CC0 1.0 Universal (Public Domain Dedication)
 
-Applies to: template/, example/, DOCTRINE.md, README.md, and all prose in this
+Applies to: template/, example/, demo/, DOCTRINE.md, README.md, and all prose in this
 repository.
 
 To the extent possible under law, the author has waived all copyright and
@@ -9,6 +9,9 @@ and use it, even commercially, without asking permission and without
 attribution.
 
 Full text: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Exception: template/fonts/ (copied to example/fonts/) is Schibsted Grotesk,
+under the SIL Open Font License 1.1. See LICENSES/Schibsted-Grotesk-OFL.txt.
 
 Note on the example: example/ is generated from site.config.example.json and
 template/ by scripts/regenerate_example.py. Its facts are placeholders that

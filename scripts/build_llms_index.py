@@ -7,7 +7,7 @@ import re
 import html
 from urllib.parse import quote
 
-from build_writing_html import article_description, parse_front_matter
+from build_writing_html import article_description, article_title, parse_front_matter
 
 MARKER = "<!-- GENERATED WRITING LINKS -->"
 
@@ -40,7 +40,7 @@ def run(site_dir, cfg):
             slug = filename[:-3]
             with open(os.path.join(writing_dir, filename), encoding="utf-8") as source:
                 metadata, body = parse_front_matter(source.read())
-            title = _safe_label(metadata.get("title") or slug.replace("-", " ").title())
+            title = _safe_label(article_title(metadata, body, slug))
             description = html.escape(_one_line(article_description(metadata, body)), quote=False)
             url = "https://%s/writing/%s.md" % (
                 cfg.get("DOMAIN", ""),

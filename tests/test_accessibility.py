@@ -30,6 +30,7 @@ class Landmarks(HTMLParser):
         self.ids: set[str] = set()
         self.skip_targets: list[str] = []
         self.styles: list[str] = []
+        self.stylesheets: list[str] = []
         self._style: list[str] | None = None
 
     def handle_starttag(self, tag, attrs) -> None:
@@ -44,6 +45,8 @@ class Landmarks(HTMLParser):
             self.skip_targets.append(values["href"][1:])
         elif tag == "style":
             self._style = []
+        elif tag == "link" and values.get("rel") == "stylesheet":
+            self.stylesheets.append(values.get("href", ""))
 
     def handle_data(self, data) -> None:
         if self._style is not None:
@@ -60,6 +63,13 @@ def parse(path: Path) -> Landmarks:
     document.feed(path.read_text(encoding="utf-8"))
     document.close()
     return document
+
+
+def page_css(path: Path) -> str:
+    """Return the inline styles and the local stylesheets a page loads."""
+    document = parse(path)
+    sheets = [(EXAMPLE / href.lstrip("/")).read_text(encoding="utf-8") for href in document.stylesheets]
+    return "\n".join(sheets + document.styles)
 
 
 def link_rules(css: str) -> list[str]:
@@ -92,11 +102,11 @@ class AccessibilityTests(unittest.TestCase):
         # links in prose need an underline (WCAG 1.4.1).
         for path in self.html_pages():
             with self.subTest(page=path.relative_to(EXAMPLE).as_posix()):
-                for body in link_rules("\n".join(parse(path).styles)):
+                for body in link_rules(page_css(path)):
                     self.assertNotRegex(body, r"text-decoration\s*:\s*none")
         for name in ("index.html", "404.html", "writing/example-depth-page.html"):
             with self.subTest(explicit=name):
-                rules = link_rules("\n".join(parse(EXAMPLE / name).styles))
+                rules = link_rules(page_css(EXAMPLE / name))
                 self.assertTrue(any(re.search(r"text-decoration\s*:\s*underline", body) for body in rules))
 
     def test_configured_language_reaches_every_page_and_article_metadata(self) -> None:

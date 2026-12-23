@@ -5,6 +5,7 @@
   const topic = document.querySelector("#topic");
   const results = document.querySelector("#search-results");
   const status = document.querySelector("#search-status");
+  const recovery = document.querySelector("#search-recovery");
   const retry = document.querySelector("#search-retry");
   const more = document.querySelector('#search-more');
   const fallback = Array.from(results.children);
@@ -37,7 +38,16 @@
     if (/[\uDC00-\uDFFF]/.test(text.charAt(right))) right++;
     const marks = /^\p{M}+/u.exec(text.slice(right));
     if (marks) right += marks[0].length;
-    return (left ? "…" : "") + text.slice(left, right) + (right < text.length ? "…" : "");
+    // Start and end on whole words when a space is near the cut.
+    if (left) {
+      const gap = text.slice(left, start).search(/\s/);
+      if (gap >= 0 && gap < 24) left += gap + 1;
+    }
+    if (right < text.length && !/\s/.test(text.charAt(right))) {
+      const cut = text.slice(end, right).search(/\s\S*$/);
+      if (cut > 0 && right - end - cut < 24) right = end + cut;
+    }
+    return (left ? "…" : "") + text.slice(left, right).trim() + (right < text.length ? "…" : "");
   }
 
   function restoreState() {
@@ -81,11 +91,25 @@
     }
     if (mode) saveState(mode);
     if (!indexed) return;
-    const terms = Array.from(query.value.slice(0, 200).matchAll(/"([^"]*)"?|([^\s"]+)/g),
-      match => normalize((match[1] ?? match[2]).trim())).filter(Boolean);
-    const found = indexed.filter(record => terms.every(term => record.fields.some(field => field.includes(term)))
-      && (!type.value || record.type === type.value)
-      && (!topic.value || record.topic_keys.includes(topic.value)));
+    const text = query.value.slice(0, 200);
+    // Paired typographic quotes occupy the same number of code units as
+    // straight ones, so recovery can still slice the original query.
+    const phrased = text.replace(/“([^”"]*)”|«([^»"]*)»/gu, (_, curved, angled) => '"' + (curved ?? angled) + '"');
+    function parse(input) {
+      return Array.from(input.matchAll(/(-(?=\S))?(?:"([^"]*)"?|([^\s"]+))/g), match => {
+        const label = (match[2] ?? match[3]).trim();
+        return { label, term: normalize(label), excluded: !!match[1], phrase: match[2] !== undefined,
+          start: match.index, end: match.index + match[0].length };
+      }).filter(token => token.term);
+    }
+    const tokens = parse(phrased);
+    const terms = tokens.filter(token => !token.excluded).map(token => token.term);
+    const accepts = (record, token) => (record.paths.includes(token.term)
+      || record.fields.some(field => field.includes(token.term))) !== token.excluded;
+    const matches = indexed.filter(record => tokens.every(token => accepts(record, token)));
+    const matchesType = record => !type.value || record.type === type.value;
+    const matchesTopic = record => !topic.value || record.topic_keys.includes(topic.value);
+    const found = matches.filter(record => matchesType(record) && matchesTopic(record));
     const score = record => terms.filter(term => record.titleTerms.includes(term)).length;
     found.sort((a, b) => score(b) - score(a));
     if (returnHref && found.length > visible) {
@@ -105,11 +129,17 @@
       link.textContent = record.title;
       if (expand && index === previous) firstNew = link;
       li.append(link);
-      const term = terms.find(term => record.bodyTerms.includes(term));
-      if (term) {
+      // Show a second passage only for a body match outside the first.
+      let firstPassage = "";
+      for (const term of terms) {
+        if (firstPassage.includes(term)) continue;
+        const offset = record.bodyTerms.indexOf(term);
+        if (offset < 0) continue;
         const paragraph = document.createElement("p");
-        paragraph.textContent = excerpt(record.text, record.bodyTerms.indexOf(term), term.length);
+        paragraph.textContent = excerpt(record.text, offset, term.length);
         li.append(paragraph);
+        if (firstPassage) break;
+        firstPassage = normalize(paragraph.textContent);
       }
       if (record.description) {
         const description = document.createElement('p');
@@ -129,13 +159,101 @@
       }
       fragment.append(li);
     }
+    recovery?.replaceChildren();
+    let recoveryHint = "";
+    if (recovery && !found.length) {
+      function offer(label, count, control, change) {
+        if (!count) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${label} (${count} ${count === 1 ? "page" : "pages"})`;
+        button.addEventListener("click", () => {
+          change();
+          search("push");
+          control.focus();
+        });
+        recovery.append(button);
+      }
+      if (matches.length) {
+        const withoutType = matches.filter(matchesTopic).length;
+        const withoutTopic = matches.filter(matchesType).length;
+        offer("Clear page type", withoutType, type, () => { type.value = ""; });
+        offer("Clear topic", withoutTopic, topic, () => { topic.value = ""; });
+        if (!withoutType && !withoutTopic) {
+          offer("Clear both filters", matches.length, type, () => { type.value = topic.value = ""; });
+        }
+        recoveryHint = "No pages match these filters. Keep your search and change the filters below.";
+      } else if (tokens.length === 1 && tokens[0].phrase && !tokens[0].excluded) {
+        const words = parse(tokens[0].label);
+        if (words.length > 1 && words.every(word => !word.excluded && !word.phrase)) {
+          const count = indexed.filter(record => matchesType(record) && matchesTopic(record)
+            && words.every(word => accepts(record, word))).length;
+          offer("Search for the words separately", count, query, () => { query.value = tokens[0].label; });
+          if (count) recoveryHint = "No exact phrase found. Search for all the words in any order.";
+        }
+      } else if (tokens.length > 1) {
+        // Count exact one-term omissions separately from omissions that
+        // also need one filter lifted. Prefer a single change when possible.
+        const relax = tokens.map(token => {
+          if (!token.phrase || token.excluded) return null;
+          const words = parse(token.label);
+          if (words.length < 2 || words.some(word => word.excluded || word.phrase)) return null;
+          const value = [text.slice(0, token.start).trimEnd(), token.label, text.slice(token.end).trimStart()]
+            .filter(Boolean).join(" ");
+          return { words, value, count: 0 };
+        });
+        const counts = tokens.map(() => 0);
+        const clearType = tokens.map(() => 0);
+        const clearTopic = tokens.map(() => 0);
+        for (const record of indexed) {
+          const wrongType = !matchesType(record), wrongTopic = !matchesTopic(record);
+          if (wrongType && wrongTopic) continue;
+          const first = tokens.findIndex(token => !accepts(record, token));
+          if (first < 0 || !tokens.every((token, i) => i <= first || accepts(record, token))) continue;
+          const group = wrongType ? clearType : wrongTopic ? clearTopic : counts;
+          group[first]++;
+          const option = relax[first];
+          if (group === counts && option && option.words.every(word => accepts(record, word))) option.count++;
+        }
+        const single = counts.some(Boolean);
+        tokens.forEach(({ label, start, end, excluded }, i) => {
+          const action = excluded ? "Remove exclusion" : "Remove";
+          const remove = () => {
+            // Separate adjacent words even when the removed phrase had no surrounding spaces.
+            query.value = [text.slice(0, start).trimEnd(), text.slice(end).trimStart()].join(" ").trim();
+          };
+          const option = relax[i];
+          if (option) {
+            offer(`Search “${label}” as separate words`, option.count, query, () => { query.value = option.value; });
+          }
+          if (single) {
+            offer(`${action} “${label}”`, counts[i], query, remove);
+          } else {
+            offer(`${action} “${label}” and clear page type`, clearType[i], query, () => {
+              remove();
+              type.value = "";
+            });
+            offer(`${action} “${label}” and clear topic`, clearTopic[i], query, () => {
+              remove();
+              topic.value = "";
+            });
+          }
+        });
+        if (relax.some(option => option?.count)) recoveryHint = "No pages match. Try separate words or remove a term.";
+        else if (single) recoveryHint = "No pages match. Remove one search term below to see results.";
+        else if (clearType.some(Boolean) || clearTopic.some(Boolean)) {
+          recoveryHint = "No pages match. Remove a term and clear one filter below to see results.";
+        }
+      }
+    }
+    if (recovery) recovery.hidden = !recoveryHint;
     results.replaceChildren(fragment);
     if (firstNew) firstNew.focus();
     if (returning && canRestoreFocus()) returning.focus();
     returnHref = null;
     more.hidden = visible >= found.length;
     status.textContent = found.length ? `${found.length} matching page${found.length === 1 ? "" : "s"}.`
-      : "No pages match. Try a shorter phrase or clear search.";
+      : recoveryHint || "No pages match. Try a shorter phrase or clear search.";
     if (found.length > 25) status.textContent += ` Showing ${Math.min(visible, found.length)}.`;
     if (addressStale) status.textContent += " The page address does not reflect this search.";
   }
@@ -183,6 +301,8 @@
         throw new Error("Invalid search index");
       }
       indexed = records.map(record => ({ ...record, fields: [record.title, record.text, record.description || '', ...(record.topics || [])].map(normalize),
+        paths: [record.url, record.source].filter(Boolean)
+          .flatMap(path => [path, path.slice(1), path.slice(path.lastIndexOf("/") + 1)]).map(normalize),
         bodyTerms: normalize(record.text), titleTerms: normalize(record.title) }));
       // A reader may already be browsing the directory while the index downloads.
       const focused = document.querySelector("#search-results a:focus");

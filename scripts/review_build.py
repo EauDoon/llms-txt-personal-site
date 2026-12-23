@@ -8,7 +8,9 @@ import os
 import subprocess
 import sys
 import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import quote
 
 from build import ROOT, build_site_staged, is_link_like, json_block, load_config, paths_overlap
 from build_inventory import MAX_FILE_BYTES, MAX_TOTAL_BYTES, inventory
@@ -69,7 +71,61 @@ def validate_candidate(candidate, cfg, root):
     return gate
 
 
-def review_candidate(template, current, cfg):
+class Bookmarks(HTMLParser):
+    """Collect fragment destinations in the page, excluding inert template contents."""
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.templates = 0
+
+    def handle_starttag(self, tag, attrs):
+        if not self.templates:
+            for key, value in attrs:
+                if value and (key == "id" or (tag == "a" and key == "name")):
+                    self.ids.add(value)
+        if tag == "template":
+            self.templates += 1
+
+    def handle_endtag(self, tag):
+        if tag == "template" and self.templates:
+            self.templates -= 1
+
+
+def continuity_report(current, candidate, added, changed, removed):
+    """Find lost fragment addresses and group possible file moves by exact bytes."""
+    def ids(path):
+        doc = Bookmarks()
+        doc.feed(path.read_text(encoding="utf-8"))
+        doc.close()
+        return doc.ids
+
+    lost = []
+    for row in changed:
+        name = row["path"]
+        if name.lower().endswith(".html"):
+            missing = ids(current / name) - ids(candidate / name)
+            lost.extend("/" + quote(name) + "#" + quote(key, safe="") for key in sorted(missing))
+
+    def groups(records):
+        by_hash = {}
+        for row in records:
+            by_hash.setdefault(row["sha256"], []).append(row["path"])
+        return by_hash
+
+    old, new = groups(removed), groups(added)
+    exact, ambiguous = [], []
+    for digest, sources in old.items():
+        destinations = new.get(digest, [])
+        if not destinations:
+            continue
+        if len(sources) == len(destinations) == 1:
+            exact.append({"from": sources[0], "to": destinations[0]})
+        else:
+            ambiguous.append({"from": sources, "to": destinations})
+    return {"lostBookmarks": lost, "exactMoves": exact, "ambiguousMoves": ambiguous}
+
+
+def review_candidate(template, current, cfg, *, continuity=False):
     current = Path(current).absolute()
     if paths_overlap(os.path.realpath(template), os.path.realpath(current)):
         raise ValueError('template and current output must not overlap')
@@ -87,13 +143,16 @@ def review_candidate(template, current, cfg):
             build_site_staged(str(template), str(candidate), dict(cfg, **json_block(cfg)))
         gate = validate_candidate(candidate, cfg, root)
         after = snapshot(candidate)
-        if before != snapshot(current):
-            raise ValueError('current output changed during review; retry against a stable directory')
         added = [after[name] for name in sorted(after.keys() - before.keys())]
         removed = [before[name] for name in sorted(before.keys() - after.keys())]
         changed = [{'path': name, 'before': before[name], 'after': after[name]}
                    for name in sorted(before.keys() & after.keys()) if before[name] != after[name]]
-        return {'version': 1, 'status': 'candidate-passed',
+        extra = {}
+        if continuity:
+            extra["continuity"] = continuity_report(current, candidate, added, changed, removed)
+        if before != snapshot(current):
+            raise ValueError('current output changed during review; retry against a stable directory')
+        return {**extra, 'version': 1, 'status': 'candidate-passed',
                 'scope': 'Local byte comparison and structural checks, not fact approval or deployment.',
                 'candidate_manifest_sha256': after['content-manifest.json']['sha256'],
                 'quality_warnings': len(gate['warnings']) if gate else None,
@@ -107,11 +166,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     parser.add_argument('--json', action='store_true', help='emit exact path/byte/hash records as JSON')
+    parser.add_argument('--continuity', action='store_true',
+                        help='find lost HTML bookmarks and possible moves of byte-identical files')
     parser.add_argument('--check', action='store_true',
                         help='exit 2 when a passing candidate differs from current output; never replace it')
     args = parser.parse_args(argv)
     try:
-        report = review_candidate(Path(ROOT) / 'template', Path(ROOT) / 'site', load_config())
+        options = {"continuity": True} if args.continuity else {}
+        report = review_candidate(Path(ROOT) / 'template', Path(ROOT) / 'site', load_config(), **options)
     except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as exc:
         parser.exit(1, 'Build review failed: %s\n' % exc)
     if args.json:
@@ -123,6 +185,14 @@ def main(argv=None):
             for row in report[kind]:
                 print('  ' + row['path'])
         print('Unchanged: %d' % report['unchanged'])
+        if args.continuity:
+            changes = report["continuity"]
+            for address in changes["lostBookmarks"]:
+                print("Lost bookmark: " + address)
+            for move in changes["exactMoves"]:
+                print("Possible move: " + move["from"] + " -> " + move["to"])
+            for group in changes["ambiguousMoves"]:
+                print("Ambiguous move: " + ", ".join(group["from"]) + " -> " + ", ".join(group["to"]))
         for warning in report['quality_warning_messages'] or []:
             print('Quality gate warning: ' + warning)
         for issue in report['current_artifact_issues']:

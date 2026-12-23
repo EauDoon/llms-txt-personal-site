@@ -192,7 +192,7 @@ class PublishingTests(unittest.TestCase):
                     '<!--\ntitle: ' + slug + '\nabout: ' + topics + '\nstatus: ' + status + '\n-->\n# Article', encoding='utf-8')
             build_site_staged(str(template), str(site), cfg)
             output = (site / 'writing' / 'start.html').read_text(encoding='utf-8')
-            related = output.split('<nav aria-label="Related writing">', 1)[1].split('</nav>', 1)[0]
+            related = output.split('<nav class="related" aria-label="Related writing">', 1)[1].split('</nav>', 1)[0]
             self.assertLess(related.index('/writing/match.html'), related.index('/writing/partial.html'))
             for slug in ('start', 'secret', 'other'):
                 self.assertNotIn('/writing/' + slug + '.html', related)
@@ -387,7 +387,8 @@ class PublishingTests(unittest.TestCase):
                 self.assertNotIn('Nested title', listing)
             ns = {'atom': 'http://www.w3.org/2005/Atom'}
             entries = ET.parse(site / 'feed.xml').findall('atom:entry', ns)
-            entry = next(row for row in entries if row.find('atom:title', ns).text == 'Deep Headings')
+            entry = next(row for row in entries if row.find('atom:id', ns).text.endswith('/deep-headings.html'))
+            self.assertEqual(entry.find('atom:title', ns).text, 'Details')
             self.assertEqual(entry.find('atom:summary', ns).text, 'First visible sentence.')
             self.assertEqual((site / 'writing/deep-headings.md').read_text(encoding='utf-8'), source)
 

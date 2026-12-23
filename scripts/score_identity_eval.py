@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score one pasted answer against the generic identity-question gold set.
+"""Score a pasted answer or compare complete answer sets against identity questions.
 
 The question, gold answer, must_include and must_not_include fields may hold
 {{KEY}} tokens, the placeholders the builder fills. Each is filled from the
@@ -11,6 +11,7 @@ regular expression. An eval without tokens never reads the config.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import locale
 import re
@@ -26,6 +27,8 @@ DEFAULT_CONFIG = ROOT / "site.config.json"
 EXAMPLE_CONFIG = ROOT / "site.config.example.json"
 # The builder's placeholder syntax, so one spelling fills pages and the eval.
 TOKEN = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+# Optional in the site config, so a fork may have no answer to give.
+OPTIONAL_CONFIG_KEYS = ("X_HANDLE", "LINKEDIN_SLUG")
 FILLED_FIELDS = ("question", "gold_answer", "must_include", "must_not_include")
 SCORING_NOTE = (
     "This is mechanical phrase coverage, not a live-model evaluation or proof "
@@ -81,9 +84,15 @@ def fill_question(question: dict[str, object], config: dict[str, object],
 
 def fill_eval(dataset: dict[str, object], config: dict[str, object],
               config_name: str = "the config") -> dict[str, object]:
-    """Return the dataset with each question's tokens filled from config."""
-    return dict(dataset, questions=[fill_question(question, config, config_name)
-                                    for question in dataset["questions"]])
+    """Return the dataset with each question's tokens filled from config.
+
+    A question about an optional profile the subject does not have is left
+    out: the site has no answer to it.
+    """
+    absent = {key for key in OPTIONAL_CONFIG_KEYS if config.get(key) in (None, "")}
+    return dict(dataset, questions=[
+        fill_question(question, config, config_name) for question in dataset["questions"]
+        if not any(set(TOKEN.findall(str(question.get(field, "")))) & absent for field in FILLED_FIELDS)])
 
 
 def self_check(dataset: dict[str, object], questions_with_tokens: set[str]) -> list[str]:
@@ -219,9 +228,142 @@ def read_answer(stream) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def score_set(path, questions):
+    """Require exactly one nonblank answer per question, regardless of file order."""
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate answer ID: " + key)
+            result[key] = value
+        return result
+
+    try:
+        answers = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"cannot read answers from {path}: {exc}") from exc
+    if not isinstance(answers, dict) or not questions:
+        raise ValueError("expected an answer object and at least one question")
+    missing = sorted(questions.keys() - answers.keys())
+    unknown = sorted(answers.keys() - questions.keys())
+    if missing or unknown:
+        raise ValueError(f"{path}: missing IDs {missing}, unknown IDs {unknown}")
+    rows = []
+    for key, question in questions.items():
+        answer = answers[key]
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError(f"{path}: {key} requires a nonempty answer string")
+        rows.append({"question_id": key, "source_files": question["source_files"],
+                     **score_answer(question, answer)})
+    return rows
+
+
+def score_runs(questions, current, previous, *, fail_on_new_errors=False):
+    rows = score_set(current, questions)
+    count = sum(row["passed"] for row in rows)
+    report = {"total": len(rows), "passed_count": count, "passed": count == len(rows),
+              "results": rows, "scoring_note": SCORING_NOTE}
+    if previous is not None:
+        prior = score_set(previous, questions)
+        changes = {"recovered": [], "regressed": [], "previous_passed_count": sum(r["passed"] for r in prior)}
+        errors = []
+        for old, new in zip(prior, rows, strict=True):
+            if old["passed"] != new["passed"]:
+                changes["recovered" if new["passed"] else "regressed"].append(new["question_id"])
+            if fail_on_new_errors:
+                added = {field: list((Counter(new[field]) - Counter(old[field])).elements())
+                         for field in ("missing", "contradictions")}
+                if any(added.values()):
+                    errors.append({"question_id": new["question_id"], **added})
+        report["comparison"] = changes
+        if fail_on_new_errors:
+            report["newErrors"] = errors
+    return report
+
+
+def references(questions):
+    """Resolve dataset source names relative to the selected build."""
+    if not questions:
+        raise ValueError("source checks require at least one question")
+    result = {}
+    for key, question in questions.items():
+        names = []
+        for source in question["source_files"]:
+            name = source.removeprefix("example/") if source.startswith("example/") else source.removeprefix("site/")
+            if (not name.endswith((".md", ".txt")) or "\\" in name or ":" in name
+                    or any(part in ("", ".", "..") for part in name.split("/"))):
+                raise ValueError("%s needs build-relative Markdown or text sources" % key)
+            if name not in names:
+                names.append(name)
+        if not names:
+            raise ValueError("%s has no sources to check" % key)
+        result[key] = names
+    return result
+
+
+def source_index(root, refs):
+    from build import is_link_like
+    from build_inventory import inventory
+
+    if is_link_like(root) or not root.is_dir():
+        raise ValueError("expected a local build directory")
+    wanted = {path for sources in refs.values() for path in sources}
+    return {row["path"]: row["sha256"] for row in inventory(root) if row["path"] in wanted}
+
+
+def audit_sources(questions, root):
+    refs = references(questions)
+    files = source_index(root, refs)
+    texts = {path: normalize((root / path).read_text(encoding="utf-8")) for path in files}
+    results = []
+    for key, names in refs.items():
+        absent = [name for name in names if name not in texts]
+        evidence = []
+        missing = []
+        for phrase in questions[key]["must_include"]:
+            found = [name for name in names if name in texts and normalize(phrase) in texts[name]]
+            evidence.append({"phrase": phrase, "files": found})
+            if not found:
+                missing.append(phrase)
+        results.append({"question_id": key, "missingFiles": absent, "missing": missing,
+                        "evidence": evidence, "passed": not absent and not missing})
+    return {"passed": all(row["passed"] for row in results), "results": results,
+            "scope": "Required phrases in named source files. Answer-only exclusions are scored separately."}
+
+
+def diagnose_sources(questions, answers, root):
+    """Separate omissions in an answer from gaps in the named build files."""
+    diagnostics = []
+    for answer, source in zip(answers, audit_sources(questions, root)["results"], strict=True):
+        row = {"question_id": answer["question_id"], "missingFiles": source["missingFiles"],
+               "missingFromAnswer": [], "missingFromSources": [], "missingFromBoth": []}
+        for item in source["evidence"]:
+            if item["phrase"] in answer["missing"]:
+                if item["files"]:
+                    row["missingFromAnswer"].append(item)
+                else:
+                    row["missingFromBoth"].append(item["phrase"])
+            elif not item["files"]:
+                row["missingFromSources"].append(item["phrase"])
+        if answer["missing"] or not source["passed"]:
+            diagnostics.append(row)
+    return diagnostics
+
+
+def source_changes(questions, previous, current):
+    refs = references(questions)
+    before, after = source_index(previous, refs), source_index(current, refs)
+    added = after.keys() - before.keys()
+    removed = before.keys() - after.keys()
+    changed = {key for key in before.keys() & after.keys() if before[key] != after[key]}
+    touched = added | removed | changed
+    return {"added": sorted(added), "removed": sorted(removed), "changed": sorted(changed),
+            "questions": [key for key, names in refs.items() if touched.intersection(names)]}
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Score a pasted assistant answer against one generic identity question."
+        description="Score one pasted answer or complete identity answer sets offline."
     )
     parser.add_argument("question_id", nargs="?", help="Question identifier to score")
     parser.add_argument(
@@ -239,8 +381,32 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--list", action="store_true", help="List question identifiers and prompts, filled from the config"
     )
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--audit-sources", type=Path, action="append", metavar="BUILD",
+                         help="find required phrases missing from the named local source files")
+    sources.add_argument("--source-changes", type=Path, action="append", nargs=2, metavar=("PRIOR", "CURRENT"),
+                         help="list questions whose source files changed between local builds")
+    parser.add_argument("--answers", type=Path, help="JSON object mapping every question ID to an answer")
+    parser.add_argument("--compare-to", type=Path, help="Previous answers to rescore using the same questions")
+    parser.add_argument("--fail-on-new-errors", action="store_true",
+                        help="With --compare-to, fail only for newly missing phrases or contradictions")
+    parser.add_argument("--diagnose-sources", type=Path, action="append", metavar="BUILD",
+                        help="Compare required phrases in answers and named source files")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.fail_on_new_errors and not args.compare_to:
+        parser.error("--fail-on-new-errors requires --compare-to")
+    if args.diagnose_sources and (not args.answers or len(args.diagnose_sources) != 1):
+        parser.error("use --diagnose-sources once with --answers")
+    if len(args.audit_sources or args.source_changes or []) > 1:
+        parser.error("select one audit or source comparison")
+    if (args.audit_sources or args.source_changes) and (args.list or args.question_id or args.answers or args.compare_to):
+        parser.error("source checks cannot be combined with answer scoring or --list")
+    if args.compare_to and not args.answers:
+        parser.error("--compare-to requires --answers")
+    if args.answers and (args.list or args.question_id):
+        parser.error("--answers cannot be combined with --list or a question ID")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,6 +431,27 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     questions = {question["id"]: question for question in dataset["questions"]}
+    if args.audit_sources or args.source_changes:
+        try:
+            report = (audit_sources(questions, args.audit_sources[0]) if args.audit_sources else
+                      source_changes(questions, *args.source_changes[0]))
+        except (ValueError, OSError) as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 2
+        dump_json(report)
+        return 0 if report.get("passed", True) else 1
+    if args.answers:
+        try:
+            report = score_runs(questions, args.answers, args.compare_to, fail_on_new_errors=args.fail_on_new_errors)
+            if args.diagnose_sources:
+                report["diagnostics"] = diagnose_sources(questions, report["results"], args.diagnose_sources[0])
+        except (ValueError, OSError) as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 2
+        dump_json(report)
+        if args.fail_on_new_errors:
+            return 1 if report["newErrors"] else 0
+        return 0 if report["passed"] else 1
     if args.list:
         for question in dataset["questions"]:
             print("%s\t%s" % (question["id"], question["question"]))
