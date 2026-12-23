@@ -8,7 +8,8 @@ from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 from build_sitemap import validate_last_updated
 
-from build_writing_html import article_description, article_title, document_title, parse_front_matter, markdown_display, reading_estimate
+import site_shell
+from build_writing_html import article_description, article_title, document_title, lay_out, parse_front_matter, markdown_display, reading_estimate
 from build_llms_index import _safe_label
 from publishing import article_topics
 
@@ -50,7 +51,8 @@ def topic_id(topic):
 
 
 def topic_links(entry):
-    return ' · '.join('<a href="/topics.html#%s">%s</a>' % (topic_id(topic), html.escape(topic))
+    # The space keeps items apart in extracted text and without site.css.
+    return ' '.join('<a href="/topics.html#%s">%s</a>' % (topic_id(topic), html.escape(topic))
                       for topic in entry['topics'])
 
 
@@ -73,7 +75,7 @@ def build_related(site_dir, entries):
         candidates = [(len(topics & topic_sets[candidate['url']]), candidate)
                       for candidate in entries if topics and candidate['url'] != entry['url']]
         candidates = sorted((pair for pair in candidates if pair[0]), key=lambda pair: -pair[0])[:3]
-        body = '<nav aria-label="Related writing">'
+        body = '<nav class="related" aria-label="Related writing">'
         if candidates:
             body += '<p>More writing with shared authored topics:</p><ul>'
             body += ''.join('<li><a href="%s">%s</a></li>' % (candidate['url'], html.escape(candidate['title']))
@@ -126,6 +128,8 @@ def social_meta(title, cfg, desc=None, canonical=None):
         tags.append('<meta property="og:description" content="%s">' % esc(desc, quote=True))
     if canonical:
         tags.append('<meta property="og:url" content="%s">' % esc(canonical, quote=True))
+    if cfg.get("PORTRAIT"):
+        tags.append(site_shell.social_image(cfg))
     tags.append('<meta name="twitter:card" content="summary">')
     return "\n".join(tags)
 
@@ -141,34 +145,30 @@ def page(title, body, cfg, source=None, heading=True, desc=None, canonical=None)
         '<link rel="canonical" href="%s">' % esc(canonical, quote=True) if canonical else ''
     )
     full_title = document_title(title, cfg["FULL_NAME"])
+    source = source or '/' + title.lower() + '.md'
+    # The header marks the page the reader is on.
+    current = source.rsplit('/', 1)[-1].removesuffix('.md')
+    if heading:
+        body = lay_out('<h1>%s</h1>' % esc(title) + body)
     return '''<!doctype html>
 <html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%s</title>%s%s<link rel="describedby" href="/llms.txt">
 %s
 <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Writing feed">
 <link rel="alternate" type="text/markdown" href="%s" title="Source in Markdown">
-<style>
-:root { color-scheme: light dark; font: 17px/1.65 system-ui,sans-serif; }
-body { max-width: 48rem; padding: 2rem 1.25rem; margin: auto; overflow-wrap: anywhere; }
-a { color: light-dark(#1646ad,#94bbff); } :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
-li { margin-block: 1.25rem; } p { margin-block: .5rem; }
-input,button,select { font: inherit; padding: .6rem; max-width: 100%%; min-height: 44px; box-sizing: border-box; }
-input { width: 100%%; } .skip { position: absolute; top: -5rem; } .skip:focus { top: .5rem; }
-form { display: grid; gap: .75rem; } label { display: block; } select { width: 100%%; }
-.search-filters { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-.search-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-@media (max-width: 480px) { .search-filters { grid-template-columns: 1fr; } }
-pre,.table-scroll { overflow-x: auto; max-width: 100%%; } pre { padding: 1rem; border: 1px solid currentColor; }
-.outline { border-left: 2px solid currentColor; padding-left: 1rem; margin-block: 2rem; }
-@media print { nav,.skip { display: none; } body { max-width: none; padding: 0; } }
-</style></head><body><a class="skip" href="#main-content">Skip to content</a>
-<nav aria-label="Site"><a href="/">%s</a> · <a href="/writing.html">Writing</a> · <a href="/topics.html">Topics</a> · <a href="/search.html">Search</a> · <a href="/llms.txt">Machine-readable index</a></nav>
-<main id="main-content">%s%s</main></body></html>
+%s
+</head><body><a class="skip" href="#main-content">Skip to content</a>
+%s
+<main id="main-content"%s>%s</main>
+%s
+</body></html>
 ''' % (esc(cfg.get("SITE_LANGUAGE") or "en", quote=True),
        esc(full_title), description, canonical_link,
        social_meta(title, cfg, desc, canonical),
-       esc(source or '/' + title.lower() + '.md', quote=True),
-       esc(cfg["FULL_NAME"]), '<h1>%s</h1>' % esc(title) if heading else '', body)
+       esc(source, quote=True), site_shell.head_assets(cfg),
+       site_shell.site_header(cfg, current),
+       ' class="outlined"' if '<nav class="outline"' in body else '',
+       body, site_shell.site_footer(cfg, source))
 
 
 def run(site_dir, cfg):
@@ -176,14 +176,18 @@ def run(site_dir, cfg):
     build_related(site_dir, entries)
     rows = []
     for entry in entries:
-        dates = ' · '.join('%s: <time datetime="%s">%s</time>' % (label, date, date) for label, date in date_labels(entry, cfg))
-        rows.append('<li><h2><a href="%s">%s</a></h2><p>%s</p><p>%s</p><p>%s</p><a href="%s">Markdown source</a></li>' % (
+        dates = ' '.join('<span>%s: <time datetime="%s">%s</time></span>' % (label, date, date)
+                        for label, date in date_labels(entry, cfg))
+        rows.append('<li><h2><a href="%s">%s</a></h2><p>%s</p><p class="meta">%s</p><p class="meta">%s</p></li>' % (
             entry["url"], html.escape(entry["title"]), html.escape(entry["summary"]),
-            dates + ' · ' + reading_estimate(entry['body']), topic_links(entry), entry["source"]))
+            dates + ' <span>%s</span>' % reading_estimate(entry['body']),
+            (topic_links(entry) + ' <a href="%s" aria-label="Markdown source for %s">Markdown source</a>'
+             % (entry["source"], html.escape(entry["title"], quote=True))).strip()))
     body = '<p>Browse %d writing page%s, with original Markdown sources.</p>' % (len(rows), "" if len(rows) == 1 else "s")
-    body += '<p>Latest declared article dates first. Articles without dates follow in title order.</p>'
-    body += '<p><a href="/feed.xml">Subscribe to the writing feed</a> in an Atom reader.</p>'
-    body += '<ul>%s</ul>' % "".join(rows) if rows else '<p>No writing pages have been published.</p>'
+    body += '<p>Latest declared article dates first. Articles without dates follow in title order. '
+    body += '<a href="/topics.html">Browse by topic</a>, or '
+    body += '<a href="/feed.xml">Subscribe to the writing feed</a> in an Atom reader.</p>'
+    body += '<ul class="entries">%s</ul>' % "".join(rows) if rows else '<p>No writing pages have been published.</p>'
     (Path(site_dir) / "writing.html").write_text(
         page("Writing", body, cfg,
              desc="An index of published writing by %s, with dates, topics, and Markdown sources." % cfg["FULL_NAME"],
@@ -267,14 +271,14 @@ def build_search(site_dir, cfg, entries):
         links.append(row + '</li>')
     options = ''.join('<option value="%s">%s</option>' % (html.escape(topic_key(group['label']), quote=True), html.escape(group['label']))
                       for group in topic_groups(entries))
-    body = '''<p>Search runs in this browser. The page URL stores your query and filters for sharing or reloading.</p>
-<p>Use several words to match all of them, or double quotes for an exact phrase. Exclude a word or phrase with a leading minus, as in <code>train -bus -"late service"</code>.</p>
-<p>Pages matching more search terms in their title appear first.</p>
-<form role="search"><div><label for="query">Search published pages</label>
+    body = '''<form role="search"><div><label for="query">Search published pages</label>
 <input id="query" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Title, topic, or phrase"></div>
 <div class="search-filters"><div><label for="page-type">Page type</label><select id="page-type" name="type"><option value="">All pages</option><option value="article">Writing</option><option value="page">Core pages</option></select></div>
 <div><label for="topic">Topic</label><select id="topic" name="topic"><option value="">All topics</option>%s</select></div></div>
 <div class="search-actions"><button type="submit">Search pages</button><button type="reset">Clear search</button></div></form>
+<details class="search-help"><summary>Search tips</summary>
+<p>Use several words to match all of them, or double quotes for an exact phrase. Exclude a word or phrase with a leading minus, as in <code>train -bus -"late service"</code>.</p>
+<p>Pages matching more search terms in their title appear first. Search runs in this browser. The page URL stores your query and filters for sharing or reloading.</p></details>
 <p id="search-status" role="status" aria-live="polite">All published pages. Search requires JavaScript.</p>
 <div id="search-recovery" class="search-actions" hidden></div>
 <button id="search-retry" type="button" hidden>Retry search</button>

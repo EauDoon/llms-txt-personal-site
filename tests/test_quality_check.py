@@ -887,8 +887,7 @@ class QualityCheckTests(unittest.TestCase):
             index = template / "index.html"
             text = index.read_text(encoding="utf-8")
             self.assertIn('<a href="/about.html">', text)
-            index.write_text(text.replace('  <li><a href="/about.html">About this site</a></li>\n', ""),
-                             encoding="utf-8")
+            index.write_text(re.sub(r'  <li><a href="/about\.html">.*?</li>\n', "", text), encoding="utf-8")
 
         with tempfile.TemporaryDirectory() as directory:
             result = self.gate(self.rules_repo(directory, unlink_about), None, "--json")

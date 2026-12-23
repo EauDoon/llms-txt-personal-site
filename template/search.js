@@ -38,7 +38,16 @@
     if (/[\uDC00-\uDFFF]/.test(text.charAt(right))) right++;
     const marks = /^\p{M}+/u.exec(text.slice(right));
     if (marks) right += marks[0].length;
-    return (left ? "…" : "") + text.slice(left, right) + (right < text.length ? "…" : "");
+    // Start and end on whole words when a space is near the cut.
+    if (left) {
+      const gap = text.slice(left, start).search(/\s/);
+      if (gap >= 0 && gap < 24) left += gap + 1;
+    }
+    if (right < text.length && !/\s/.test(text.charAt(right))) {
+      const cut = text.slice(end, right).search(/\s\S*$/);
+      if (cut > 0 && right - end - cut < 24) right = end + cut;
+    }
+    return (left ? "…" : "") + text.slice(left, right).trim() + (right < text.length ? "…" : "");
   }
 
   function restoreState() {

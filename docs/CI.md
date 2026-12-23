@@ -5,9 +5,15 @@ pushes to `main` and pull requests. Its matrix covers Linux and Windows on
 Python 3.11, 3.12, 3.13 and 3.14, eight jobs named `check (<os>, <python>)`,
 with Node.js 22 for the browser-search tests. Python 3.11 is the oldest
 supported version. Every job runs the Python and browser-search regressions,
-builds the sample site, and runs the quality gate. A failing gate fails the
+checks that `example/` matches the template, builds the sample site, and runs
+the quality gate. A failing gate fails the
 build. Jobs time out after 15 minutes, because Windows on the newest Python is
 the slowest leg.
+
+`python scripts/run_tests.py` runs each `tests/test_*.py` file in its own
+process, one per core. It fails when a file fails, cannot be imported or
+contains no tests, and it lists the slowest files at the end. Tests must not
+share files outside their own temporary directories.
 
 A concurrency group keyed on the branch cancels a superseded pull request run
 when a newer commit is pushed. Runs on `main` are never cancelled, so every

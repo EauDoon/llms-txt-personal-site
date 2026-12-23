@@ -33,10 +33,13 @@ jobs:
           node-version: "22"
 
       - name: Run build regression tests
-        run: python -m unittest discover -s tests -v
+        run: python scripts/run_tests.py
 
       - name: Run browser search logic regressions
         run: node --test tests/*.test.cjs
+
+      - name: Check that example/ is current
+        run: python scripts/regenerate_example.py --check
 
       - name: Initialize the sample config
         run: python -c "import shutil; shutil.copyfile('site.config.example.json', 'site.config.json')"
