@@ -10,30 +10,29 @@
 <meta name="twitter:card" content="summary">
 <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Writing feed">
 <link rel="alternate" type="text/markdown" href="/search.md" title="Source in Markdown">
-<style>
-:root { color-scheme: light dark; font: 17px/1.65 system-ui,sans-serif; }
-body { max-width: 48rem; padding: 2rem 1.25rem; margin: auto; overflow-wrap: anywhere; }
-a { color: light-dark(#1646ad,#94bbff); } :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
-li { margin-block: 1.25rem; } p { margin-block: .5rem; }
-input,button,select { font: inherit; padding: .6rem; max-width: 100%; min-height: 44px; box-sizing: border-box; }
-input { width: 100%; } .skip { position: absolute; top: -5rem; } .skip:focus { top: .5rem; }
-form { display: grid; gap: .75rem; } label { display: block; } select { width: 100%; }
-.search-filters { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-.search-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-@media (max-width: 480px) { .search-filters { grid-template-columns: 1fr; } }
-pre,.table-scroll { overflow-x: auto; max-width: 100%; } pre { padding: 1rem; border: 1px solid currentColor; }
-.outline { border-left: 2px solid currentColor; padding-left: 1rem; margin-block: 2rem; }
-@media print { nav,.skip { display: none; } body { max-width: none; padding: 0; } }
-</style></head><body><a class="skip" href="#main-content">Skip to content</a>
-<nav aria-label="Site"><a href="/">Your Full Name</a> · <a href="/writing.html">Writing</a> · <a href="/topics.html">Topics</a> · <a href="/search.html">Search</a> · <a href="/llms.txt">Machine-readable index</a></nav>
-<main id="main-content"><h1>Search</h1><p>Search runs in this browser. The page URL stores your query and filters for sharing or reloading.</p>
-<p>Use several words to match all of them, or double quotes for an exact phrase.</p>
-<p>Pages matching more search terms in their title appear first.</p>
-<form role="search"><div><label for="query">Search published pages</label>
+<link rel="stylesheet" href="/site.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head><body><a class="skip" href="#main-content">Skip to content</a>
+<header class="site-header">
+<a class="site-name" href="/">Your Full Name</a>
+<nav class="site-nav" aria-label="Site"><ul><li><a href="/profile.html">Profile</a></li><li><a href="/writing.html">Writing</a></li><li><a href="/search.html" aria-current="page">Search</a></li><li><a href="/contact.html">Contact</a></li></ul></nav>
+</header>
+<main id="main-content"><header class="page-head"><h1>Search</h1></header>
+<div class="prose"><form role="search"><div><label for="query">Search published pages</label>
 <input id="query" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Title, topic, or phrase"></div>
 <div class="search-filters"><div><label for="page-type">Page type</label><select id="page-type" name="type"><option value="">All pages</option><option value="article">Writing</option><option value="page">Core pages</option></select></div>
 <div><label for="topic">Topic</label><select id="topic" name="topic"><option value="">All topics</option></select></div></div>
 <div class="search-actions"><button type="submit">Search pages</button><button type="reset">Clear search</button></div></form>
+<details class="search-help"><summary>Search tips</summary>
+<p>Use several words to match all of them, or double quotes for an exact phrase. Exclude a word or phrase with a leading minus, as in <code>train -bus -"late service"</code>.</p>
+<p>Pages matching more search terms in their title appear first. Search runs in this browser. The page URL stores your query and filters for sharing or reloading.</p></details>
 <p id="search-status" role="status" aria-live="polite">All published pages. Search requires JavaScript.</p>
+<div id="search-recovery" class="search-actions" hidden></div>
 <button id="search-retry" type="button" hidden>Retry search</button>
-<ul id="search-results"><li><a href="/about.html">About this site</a> · <a href="/about.md" aria-label="Markdown source for About this site">Markdown source</a></li><li><a href="/changelog.html">Change history</a> · <a href="/changelog.md" aria-label="Markdown source for Change history">Markdown source</a></li><li><a href="/contact.html">Contact</a> · <a href="/contact.md" aria-label="Markdown source for Contact">Markdown source</a></li><li><a href="/experience.html">Roles</a> · <a href="/experience.md" aria-label="Markdown source for Roles">Markdown source</a></li><li><a href="/faq.html">Questions and answers</a> · <a href="/faq.md" aria-label="Markdown source for Questions and answers">Markdown source</a></li><li><a href="/focus.html">Current focus</a> · <a href="/focus.md" aria-label="Markdown source for Current focus">Markdown source</a></li><li><a href="/now.html">What Your Full Name is working on now</a> · <a href="/now.md" aria-label="Markdown source for What Your Full Name is working on now">Markdown source</a></li><li><a href="/press.html">Your Full Name: public record</a> · <a href="/press.md" aria-label="Markdown source for Your Full Name: public record">Markdown source</a></li><li><a href="/products.html">Work and products</a> · <a href="/products.md" aria-label="Markdown source for Work and products">Markdown source</a></li><li><a href="/profile.html">Your Full Name</a> · <a href="/profile.md" aria-label="Markdown source for Your Full Name">Markdown source</a></li><li><a href="/writing/example-depth-page.html">Example Depth Page</a> · <a href="/writing/example-depth-page.md" aria-label="Markdown source for Example Depth Page">Markdown source</a></li></ul><button id="search-more" type="button" hidden>Show more results</button><script src="/search.js" defer></script></main></body></html>
+<ul id="search-results"><li><a href="/about.html">About this site</a> · <a href="/about.md" aria-label="Markdown source for About this site">Markdown source</a></li><li><a href="/changelog.html">Change history</a> · <a href="/changelog.md" aria-label="Markdown source for Change history">Markdown source</a></li><li><a href="/contact.html">Contact</a> · <a href="/contact.md" aria-label="Markdown source for Contact">Markdown source</a></li><li><a href="/experience.html">Roles</a> · <a href="/experience.md" aria-label="Markdown source for Roles">Markdown source</a></li><li><a href="/faq.html">Questions and answers</a> · <a href="/faq.md" aria-label="Markdown source for Questions and answers">Markdown source</a></li><li><a href="/focus.html">Current focus</a> · <a href="/focus.md" aria-label="Markdown source for Current focus">Markdown source</a></li><li><a href="/now.html">What Your Full Name is working on now</a> · <a href="/now.md" aria-label="Markdown source for What Your Full Name is working on now">Markdown source</a></li><li><a href="/press.html">Your Full Name: public record</a> · <a href="/press.md" aria-label="Markdown source for Your Full Name: public record">Markdown source</a></li><li><a href="/products.html">Work and products</a> · <a href="/products.md" aria-label="Markdown source for Work and products">Markdown source</a></li><li><a href="/profile.html">Your Full Name</a> · <a href="/profile.md" aria-label="Markdown source for Your Full Name">Markdown source</a></li><li><a href="/writing/example-depth-page.html">Example Depth Page: Replace This Title</a> · <a href="/writing/example-depth-page.md" aria-label="Markdown source for Example Depth Page: Replace This Title">Markdown source</a></li></ul><button id="search-more" type="button" hidden>Show more results</button><script src="/search.js" defer></script></div></main>
+<footer class="site-footer">
+<p>Contact: <a href="mailto:you@yourname.com">you@yourname.com</a></p>
+<p>Site last updated: <time datetime="2026-01-01">2026-01-01</time></p>
+<ul><li><a href="/search.md">This page in Markdown</a></li><li><a href="/llms.txt">Index for AI assistants</a></li><li><a href="/feed.xml">Subscribe to the writing feed</a></li></ul>
+</footer>
+</body></html>

@@ -9,10 +9,39 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from build_writing_html import md_to_html, page_description, render_page, run
+from build_writing_html import markdown_display, md_to_html, page_description, render_page, run
 
 
 class WritingHtmlTests(unittest.TestCase):
+    def test_hard_breaks_in_prose_lists_and_quotes(self):
+        source = "West  \nEast\\\nSouth\nNorth  \n\n> One  \n> Two\n\n+ A  \n  B"
+        self.assertEqual(md_to_html(source),
+                         "<p>West<br>East<br>South North</p>\n<blockquote><p>One<br>Two</p></blockquote>"
+                         "\n<ul>\n<li>A<br>B</li>\n</ul>")
+        self.assertIn("West\nEast\nSouth North", markdown_display(source)[0])
+        self.assertEqual(md_to_html("One\\\\\nTwo"), "<p>One\\\\ Two</p>")
+        self.assertEqual(md_to_html("~~~\n1) Keep  \n+ this\n~~~"), "<pre><code>1) Keep  \n+ this</code></pre>")
+        self.assertEqual(md_to_html("\x60one  \ntwo\x60"), "<p><code>one two</code></p>")
+
+    def test_parenthesized_steps_keep_nested_bullets_and_numbering(self):
+        source = "Intro\n10) Exit\n    + Left\n    + Right\n11) Arrive\n1. Restart"
+        self.assertEqual(md_to_html(source), '<p>Intro</p>\n<ol start="10">\n<li>Exit\n<ul>\n'
+                         '<li>Left</li>\n<li>Right</li>\n</ul></li>\n<li>Arrive</li>\n</ol>\n'
+                         '<ol>\n<li>Restart</li>\n</ol>')
+        self.assertEqual(md_to_html("2)nd +3\n+4 days"), "<p>2)nd +3 +4 days</p>")
+        self.assertEqual(md_to_html("1234567890) year"), "<p>1234567890) year</p>")
+
+    def test_underlined_headings_keep_prose_and_separate_rules_distinct(self):
+        source = "Day one\n===\n\nFirst\nstop\n---\nThe bridge opens at noon. Buses follow.\n\n---\n\n~~~\nSample\n===\n~~~"
+        page = render_page("notes", source, {"FULL_NAME": "Sample", "LAST_UPDATED": "2026-01-01"})
+        self.assertIn('<h1 id="day-one">Day one</h1>', page)
+        self.assertIn('<a href="#first-stop">First stop</a>', page)
+        self.assertIn('<h2 id="first-stop">First stop</h2>', page)
+        self.assertIn('<meta name="description" content="The bridge opens at noon.">', page)
+        self.assertIn('<hr>\n<pre><code>Sample\n===</code></pre>', page)
+        self.assertIn('<table>', md_to_html("Route | Time\n--- | ---\nA | 10"))
+        self.assertEqual(md_to_html("Text\n  - = -"), "<p>Text</p>\n<ul>\n<li>= -</li>\n</ul>")
+
     def test_tilde_fences_keep_code_and_comments_literal(self) -> None:
         self.assertEqual(
             md_to_html("~~~html\n<!-- visible sample -->\n# code heading\n~~~\nAfter."),
@@ -42,6 +71,33 @@ class WritingHtmlTests(unittest.TestCase):
             rendered,
             "<p>| not a table</p>\n<p>&gt;not a quote</p>\n<h1>Next section</h1>",
         )
+
+    def test_quoted_steps_keep_numbers_children_and_reply_boundaries(self):
+        md = "> 3. Print\n>    - Colour copy\n>\n> 4. Archive\n> > - Reviewed\n>5 days"
+        page = render_page("guide", md, {"LAST_UPDATED": "2026-09-01"})
+        self.assertIn('<blockquote><ol start="3">\n<li>Print\n<ul>\n<li>Colour copy</li>\n</ul></li>'
+                      '\n<li>Archive</li>\n</ol><blockquote><ul>\n<li>Reviewed</li>\n</ul>'
+                      '</blockquote></blockquote>\n<p>&gt;5 days</p>', page)
+        self.assertEqual(md_to_html("> No list  \n> here"), "<blockquote><p>No list<br>here</p></blockquote>")
+
+    def test_table_code_pipes_stay_in_their_column(self):
+        md = "Example | Value\n--- | ---\n`A | B` | union\n``x ` | y`` | quoted\n`open | next"
+        table = md_to_html(md)
+        self.assertIn("<td><code>A | B</code></td><td>union</td>", table)
+        self.assertIn("<td><code>x ` | y</code></td><td>quoted</td>", table)
+        self.assertIn("<td>`open</td><td>next</td>", table)
+        self.assertEqual(table.count("<td>"), 6)
+        escaped = md_to_html("| A | B |\n| - | - |\n| `a\\|b` | c\\|d |")
+        self.assertIn("<td><code>a|b</code></td><td>c|d</td>", escaped)
+
+    def test_quote_preserves_replies_and_following_comparison(self):
+        self.assertEqual(
+            md_to_html("> New\n> reply\n>\n> > **Earlier**\n> > note\n>\n> Update\n>5 minutes"),
+            "<blockquote><p>New reply</p><blockquote><p><strong>Earlier</strong> note</p>"
+            "</blockquote><p>Update</p></blockquote>\n<p>&gt;5 minutes</p>",
+        )
+        self.assertEqual(md_to_html("> First\n>\n> Second"),
+                         "<blockquote><p>First</p><p>Second</p></blockquote>")
 
     def test_blank_lines_between_items_keep_one_numbered_list(self) -> None:
         # Each item used to open its own <ol>, so steps 1, 2 and 3 separated
@@ -376,6 +432,27 @@ class WritingHtmlTests(unittest.TestCase):
             self.assertIn(f'<meta name="description" content="{desc}">', output)
             self.assertIn("not-a-description", output)
         self.assertEqual(article_description({"desc": "Authored."}, sample + prose), "Authored.")
+
+    def test_article_summaries_stop_at_full_width_sentence_marks(self):
+        cfg = {"LAST_UPDATED": "2026-08-31", "SITE_LANGUAGE": "ja"}
+        for first in ("上午九点开放。", "「本日開館！」", "何時ですか？", "本当！？"):
+            page = render_page("guide", "# Guide\n\n" + first + "次回は来週です。", cfg)
+            self.assertIn(f'<meta name="description" content="{first}">', page)
+            self.assertIn(first + "次回は来週です。", page)
+        explicit = render_page("guide", "<!--\ndesc: 一。二。\n-->\n\n# Guide\n\nContent.", cfg)
+        self.assertIn('<meta name="description" content="一。二。">', explicit)
+
+    def test_translated_links_follow_the_unique_heading_without_changing_bookmarks(self):
+        md = ("# Guide\n\n[Local](#营业时间) [Encoded](#%E8%90%A5%E4%B8%9A%E6%97%B6%E9%97%B4) "
+              "[Other](/other#营业时间) [Ambiguous](#交通) [Invalid](#%FF)\n\n"
+              "## **营业时间**\n\n## 交通\n\n## 交通")
+        page = render_page("guide", md, {"LAST_UPDATED": "2026-08-31"})
+        self.assertIn('<h2 id="section"><strong>营业时间</strong></h2>', page)
+        self.assertIn('<a href="#section">Local</a> <a href="#section">Encoded</a>', page)
+        self.assertIn('<a href="/other#营业时间">Other</a>', page)
+        self.assertIn('<a href="#交通">Ambiguous</a>', page)
+        self.assertIn('<a href="#%FF">Invalid</a>', page)
+        self.assertIn('<h2 id="section-3">交通</h2>', page)
 
     def test_page_description_stops_at_the_first_sentence(self) -> None:
         # A domain or email contains a period that is not the end of the

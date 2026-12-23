@@ -35,6 +35,8 @@ CONFIG_KEYS_TO_REPLACE = (
     "LAST_UPDATED",
 )
 COLLECTION_CONFIG_KEYS = ("KNOWS_ABOUT", "ALUMNI_OF")
+# Not everyone has these. Absent or "" means there is no such profile.
+OPTIONAL_CONFIG_KEYS = ("X_HANDLE", "LINKEDIN_SLUG")
 
 STARTER_MARKERS = {
     "template/experience.md": (
@@ -142,6 +144,8 @@ def readiness_issues(repo=REPO):
 
     issues = []
     for key in CONFIG_KEYS_TO_REPLACE:
+        if key in OPTIONAL_CONFIG_KEYS and current.get(key) in (None, ""):
+            continue
         if key not in current:
             issues.append("site.config.json: %s is missing" % key)
         elif key not in COLLECTION_CONFIG_KEYS:

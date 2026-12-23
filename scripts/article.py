@@ -1,13 +1,18 @@
 """Create and review local articles; never publish or deploy them."""
 import argparse
 import html
+from collections import deque
+from datetime import date, timedelta
+from html.parser import HTMLParser
+from urllib.parse import quote, unquote, urljoin, urlsplit
 import re
 from pathlib import Path
 
-from build import is_link_like, load_config
+from build import fill, is_link_like, load_config
+from check_artifacts import origin
 from build_llms_index import _safe_label
-from publishing import FIELDS, review_articles
-from build_writing_html import parse_front_matter
+from publishing import FIELDS, article_metadata, review_articles
+from build_writing_html import md_to_html, parse_front_matter
 from build_sitemap import validate_last_updated
 from console_output import configure, dump_json
 from version import __version__
@@ -79,6 +84,210 @@ def create_article(repo, slug, title, description='', topics=(), body_path=None,
     return target
 
 
+def maintenance(template, cfg, as_of, days, ahead=None):
+    """Keep explicit article review dates separate from the site fallback."""
+    today = date.fromisoformat(validate_last_updated(as_of, '--as-of'))
+    if days < 1:
+        raise ValueError('--days must be positive')
+    if ahead is not None and not 1 <= ahead <= (date.max - today).days:
+        raise ValueError('--ahead must be positive and within the supported calendar')
+    groups = {}
+    articles = review_articles(template, cfg, body_groups=groups)['articles']
+    due, undated, future, upcoming = [], [], [], []
+    for article in articles:
+        path = article['path']
+        if article['errors']:
+            raise ValueError(path + ': ' + ', '.join(article['errors']))
+        if article['status'] != 'published':
+            continue
+        updated = article['updated']
+        if not updated:
+            undated.append(path)
+            continue
+        age = (today - date.fromisoformat(updated)).days
+        if age < 0:
+            future.append(path)
+        elif age >= days:
+            due.append({'path': path, 'updated': updated, 'age_days': age})
+        elif ahead is not None and days - age <= ahead:
+            upcoming.append({'path': path, 'due_on': (today + timedelta(days=days - age)).isoformat()})
+    matches = sorted(sorted(paths) for paths in groups.values() if len(paths) > 1)
+    report = {'version': 1, 'as_of': as_of, 'days': days,
+              'due': sorted(due, key=lambda row: (row['updated'], row['path'])),
+              'undated': undated, 'future': future, 'matching_bodies': matches}
+    if ahead is not None:
+        report.update(ahead=ahead, upcoming=sorted(upcoming, key=lambda row: (row['due_on'], row['path'])))
+    return report
+
+
+def show_maintenance(report):
+    print('As of %s, due after %d days' % (report['as_of'], report['days']))
+    for row in report['due']:
+        print('Due  %s  %s (%d days)' % (row['path'], row['updated'], row['age_days']))
+    for field, label in (('undated', 'No article date'), ('future', 'Future date')):
+        for path in report[field]:
+            print(label + '  ' + path)
+    for paths in report['matching_bodies']:
+        print('Matching text  ' + ', '.join(paths))
+    for row in report.get('upcoming', []):
+        print('Coming due  %s  %s' % (row['due_on'], row['path']))
+    if not any(report.get(k) for k in ('due', 'undated', 'future', 'matching_bodies', 'upcoming')):
+        print('No findings.')
+
+
+class BodyAnchors(HTMLParser):
+    """Read authored links after Markdown processing, without generated navigation."""
+
+    def __init__(self):
+        super().__init__()
+        self.hrefs = set()
+
+    def handle_starttag(self, tag, attrs):
+        href = dict(attrs).get('href')
+        if tag == 'a' and href:
+            self.hrefs.add(href)
+
+
+def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=False, critical_pairs=False):
+    if to is not None and (start is not None or critical or critical_pairs):
+        raise ValueError('use --to alone or with --withdraw')
+    if critical_pairs and (start is None or withdraw or critical):
+        raise ValueError('use --critical-pairs with --from only')
+    if critical and (start is None or withdraw):
+        raise ValueError('use --critical with --from and no withdrawal')
+    articles = {}
+    for row in review_articles(template, cfg)['articles']:
+        if row['errors']:
+            raise ValueError(row['path'] + ': ' + ', '.join(row['errors']))
+        if row['status'] == 'published':
+            articles[Path(row['path']).stem] = row['path']
+    chosen = [slug for slug in (start, to) if slug is not None] + list(withdraw or ())
+    if not chosen or len(set(chosen)) != len(chosen) or any(name not in articles for name in chosen):
+        raise ValueError('choose each published article slug once')
+
+    base = 'https://' + cfg['DOMAIN'] + '/'
+    site_origin = origin(urlsplit(base))
+    targets = {'/' + path[:-3] + ext: slug for slug, path in articles.items() for ext in ('.md', '.html')}
+    graph = {}
+    for slug, path in articles.items():
+        page = base + quote(path[:-3] + '.html')
+        source = (template / path).read_text(encoding='utf-8')
+        _, body = article_metadata(fill(source, cfg, markdown=True))
+        links = BodyAnchors()
+        links.feed(md_to_html(body))
+        links.close()
+        graph[slug] = {}
+        for href in sorted(links.hrefs):
+            parsed = urlsplit(urljoin(page, href))
+            if parsed.scheme not in ('https', 'http') or origin(parsed) != site_origin:
+                continue
+            target = targets.get(unquote(parsed.path))
+            if target and target != slug:
+                graph[slug].setdefault(target, []).append(href)
+
+    def routes(excluded, edges=graph, root=start):
+        paths = {root: [root]}
+        queue = deque([root])
+        while queue:
+            source = queue.popleft()
+            for target in sorted(edges[source]):
+                if target not in paths and target not in excluded:
+                    paths[target] = paths[source] + [target]
+                    queue.append(target)
+        return paths
+
+    if to is not None:
+        reverse = {slug: [] for slug in articles}
+        for source, targets in graph.items():
+            for target in targets:
+                reverse[target].append(source)
+        def incoming(excluded):
+            return {slug: path[::-1] for slug, path in routes(excluded, reverse, to).items()}
+
+        if not withdraw:
+            paths = incoming(set())
+            return {'version': 1, 'to': to, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
+
+    if not withdraw:
+        paths = routes(set())
+        if critical_pairs:
+            # One member of each pair must interrupt an original shortest path.
+            # The other interrupts an alternative remaining after that removal.
+            candidates = {slug for path in paths.values() for slug in path[1:-1]}
+            losses = []
+            for first in sorted(candidates):
+                alternate = routes({first})
+                seconds = {slug for path in alternate.values() for slug in path[1:-1]}
+                for second in sorted(seconds):
+                    if second in candidates and second < first:
+                        continue
+                    lost = alternate.keys() - routes({first, second}).keys() - {second}
+                    if lost:
+                        # Exclude losses already caused by the second withdrawal alone.
+                        joint = lost & routes({second}).keys()
+                        if joint:
+                            losses.append({'withdraw': sorted([first, second]), 'stranded': sorted(joint)})
+            losses.sort(key=lambda row: (-len(row['stranded']), row['withdraw']))
+            return {'version': 1, 'start': start, 'critical_pairs': losses}
+        if critical:
+            # A lost route must pass through the omitted article on its original path.
+            candidates = {slug for path in paths.values() for slug in path[1:-1]}
+            losses = []
+            for slug in candidates:
+                lost = paths.keys() - routes({slug}).keys() - {slug}
+                if lost:
+                    losses.append({'withdraw': slug, 'stranded': sorted(lost)})
+            losses.sort(key=lambda row: (-len(row['stranded']), row['withdraw']))
+            return {'version': 1, 'start': start, 'critical': losses}
+        return {'version': 1, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
+
+    retired = set(withdraw)
+    repairs = [{'source': source, 'target': target, 'hrefs': graph[source][target]}
+               for source in sorted(set(articles) - retired)
+               for target in sorted(graph[source].keys() & retired)]
+    report = {'version': 1, 'withdraw': sorted(retired), 'repairs': repairs}
+    if start is not None or to is not None:
+        trace = routes if to is None else incoming
+        before, after = trace(set()), trace(retired)
+        report['start' if to is None else 'to'] = start if to is None else to
+        report.update(stranded=[], detours=[])
+        for slug in sorted(before.keys() - retired):
+            if slug not in after:
+                report['stranded'].append(before[slug])
+            elif len(after[slug]) > len(before[slug]):
+                report['detours'].append({'before': before[slug], 'after': after[slug]})
+    return report
+
+
+def show_links(report):
+    if 'critical_pairs' in report:
+        if not report['critical_pairs']:
+            print('No pair strands an article reachable after either withdrawal alone.')
+        for row in report['critical_pairs']:
+            print('Removing %s together strands %s' % (' and '.join(row['withdraw']), ', '.join(row['stranded'])))
+    elif 'critical' in report:
+        if not report['critical']:
+            print('No single withdrawal strands another reachable article.')
+        for row in report['critical']:
+            print('Removing %s strands %s' % (row['withdraw'], ', '.join(row['stranded'])))
+    elif 'paths' in report:
+        for path in report['paths'].values():
+            print(' -> '.join(path))
+        for slug in report['unreachable']:
+            if 'to' in report:
+                print('No body-link path from ' + slug + ' to ' + report['to'])
+            else:
+                print('No body-link path to ' + slug)
+    else:
+        print('%d article pairs need repair' % len(report['repairs']))
+        for row in report['repairs']:
+            print(row['source'] + ' -> ' + row['target'] + ' via ' + ', '.join(row['hrefs']))
+        for path in report.get('stranded', []):
+            print('Lost route  ' + ' -> '.join(path))
+        for pair in report.get('detours', []):
+            print('Detour  ' + ' -> '.join(pair['before']) + '  becomes  ' + ' -> '.join(pair['after']))
+
+
 def main(argv=None):
     configure()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -95,8 +304,37 @@ def main(argv=None):
     review = commands.add_parser('review', help='report local editorial status without building')
     review.add_argument('--json', action='store_true', help='emit a machine-readable report')
     review.add_argument('--strict', action='store_true', help='also fail on published-article warnings')
+    queue = commands.add_parser('maintenance', help='find stale articles and matching body text')
+    queue.add_argument('--as-of', required=True, help='reference date (YYYY-MM-DD)')
+    queue.add_argument('--days', type=int, required=True, help='minimum age in days, inclusive')
+    queue.add_argument('--ahead', type=int, help='also list reviews coming due in the next N days')
+    queue.add_argument('--json', action='store_true')
+    links = commands.add_parser('links', help='trace published article links or plan withdrawals')
+    links.add_argument('--from', dest='start', metavar='SLUG', help='trace paths or measure withdrawal impact from here')
+    links.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
+    links.add_argument('--to', metavar='SLUG', help='find reading paths into one article from every other article')
+    links.add_argument('--critical', action='store_true', help='rank single withdrawals that break routes from --from')
+    links.add_argument('--critical-pairs', action='store_true', help='find pairs that jointly break a route from --from')
+    links.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'links':
+            if args.start is None and not args.withdraw and args.to is None:
+                parser.error('choose --from, --withdraw or --to')
+            report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw,
+                                   to=args.to, critical=args.critical, critical_pairs=args.critical_pairs)
+            if args.json:
+                dump_json(report)
+            else:
+                show_links(report)
+            return 0
+        if args.command == 'maintenance':
+            report = maintenance(ROOT / 'template', load_config(), args.as_of, args.days, args.ahead)
+            if args.json:
+                dump_json(report)
+            else:
+                show_maintenance(report)
+            return 0
         if args.command == 'review':
             report = review_articles(ROOT / 'template', load_config())
             if args.json:

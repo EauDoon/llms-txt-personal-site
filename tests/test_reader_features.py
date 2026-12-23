@@ -91,6 +91,31 @@ class ReaderFeatures(unittest.TestCase):
                     self.assertIn(title, indexed)
                     self.assertIn(title, feed_titles)
 
+    def test_article_titles_agree_across_companions_and_indexes(self):
+        from build_llms_index import run as build_llms_index
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'writing').mkdir()
+            (root / 'llms.txt').write_text('<!-- GENERATED WRITING LINKS -->', encoding='utf-8')
+            notes = {
+                'transit': ('~~~\n# Example\n~~~\n# **North** &amp; South `B4`', 'North & South B4'),
+                'day-001': ('**Rail** &amp; river\nconnections\n===========\n\nTimetables\n----------\n\nThe bridge opens at noon.',
+                            'Rail & river connections'),
+                'named': ('<!-- title: Override -->\n# Heading', 'Override'),
+                'no-heading': ('## Secondary', 'No Heading'),
+            }
+            for slug, (source, expected) in notes.items():
+                (root / 'writing' / (slug + '.md')).write_text(source, encoding='utf-8')
+                self.assertIn('<title>' + html.escape(expected) + ' |', render_page(slug, source, CFG))
+            build_catalog(root, CFG)
+            build_llms_index(root, CFG)
+            titles = {title for _, title in notes.values()}
+            indexed = json.loads((root / 'search-index.json').read_text(encoding='utf-8'))
+            self.assertEqual({row['title'] for row in indexed}, titles)
+            self.assertEqual({entry.findtext('{*}title') for entry in ET.parse(root / 'feed.xml').findall('{*}entry')}, titles)
+            for title in titles:
+                self.assertIn('[' + html.escape(title) + ']', (root / 'llms.txt').read_text(encoding='utf-8'))
+
     def test_root_search_titles_come_from_first_rendered_h1(self):
         sources = {
             'formatted.md': ('# **Alice &amp; Bob** [reference](https://example.test) `&lt;raw&gt;`',
@@ -507,7 +532,8 @@ class ReaderFeatures(unittest.TestCase):
             self.assertIn('href="#%s"' % identifier, page)
             self.assertIn('id="%s"' % identifier, page)
         self.assertNotIn('href="#hidden"', page)
-        self.assertIn('<main id="main-content">', page)
+        self.assertEqual(page.count('id="main-content"'), 1)
+        self.assertIn('<main id="main-content" class="outlined">', page)
 
     def test_outline_names_image_headings_without_moving_bookmarks(self):
         page = render_page("routes", """# Routes

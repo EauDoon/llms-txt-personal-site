@@ -14,4 +14,4 @@ Search runs locally in the browser at /search.html. Published pages:
 - [Your Full Name: public record](/press.html)
 - [Work and products](/products.html)
 - [Your Full Name](/profile.html)
-- [Example Depth Page](/writing/example-depth-page.html)
+- [Example Depth Page: Replace This Title](/writing/example-depth-page.html)

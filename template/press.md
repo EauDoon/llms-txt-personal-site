@@ -60,8 +60,7 @@ contact-data aggregators, and self-published writing, which is not press.
      tuple for yourself. -->
 
 The {{FULL_NAME}} described on this site is identifiable by: **{{JOB_TITLE}} at
-{{EMPLOYER}}**, based in **{{CITY}}**, X handle **@{{X_HANDLE}}**, LinkedIn
-**linkedin.com/in/{{LINKEDIN_SLUG}}**.
+{{EMPLOYER}}**, based in **{{CITY}}**{{IDENTITY_HANDLES}}.
 
 ---
 

@@ -16,7 +16,7 @@ async function search(query, records, response, navigation = {}) {
     focus() { document.activeElement = this; this.focused = true; },
     cloneNode() { return this; },
   });
-  const controls = Object.fromEntries(['query', 'page-type', 'topic', 'search-results', 'search-status', 'search-retry', 'search-more']
+  const controls = Object.fromEntries(['query', 'page-type', 'topic', 'search-results', 'search-status', 'search-recovery', 'search-retry', 'search-more']
     .map(id => ['#' + id, element()]));
   controls['#query'].form = element();
   const fallback = element();
@@ -95,6 +95,30 @@ test('phrases match displayed spaces while keeping the original excerpt and cell
   assert.deepEqual((await search('"20  km"', records)).titles(), ['Notes']);
   const fields = [record('Blue\u00a0sky'), record('Guide', '', {description: 'blue   sky'})];
   assert.deepEqual((await search('"blue sky"', fields)).titles(), ['Blue\u00a0sky', 'Guide']);
+});
+
+test('distant matches get a second passage while nearby terms share one', async () => {
+  const text = 'Café platform. ' + 'Next stop. '.repeat(80) + 'North\u00a0gate is open.';
+  const records = [record('Transit', text)];
+  const result = await search('transit cafe platform "north gate"', records);
+  const snippets = result.rows()[0].children;
+  assert.ok(snippets[1].textContent.includes('Café platform.'));
+  assert.ok(snippets[2].textContent.includes('North\u00a0gate is open.'));
+  assert.equal(snippets[3].textContent, 'Core page');
+  const nearby = await search('cafe platform café', records);
+  assert.equal(nearby.rows()[0].children[2].textContent, 'Core page');
+  assert.deepEqual((await search('cafe "northern gate"', records)).titles(), []);
+});
+
+test('pasted typographic quotes match an exact phrase without changing the saved search', async () => {
+  const records = [record('Port', 'North gate direct'), record('Other', 'North station gate direct')];
+  for (const q of ['“north gate” direct', '«north gate» direct']) {
+    const session = await search(q, records);
+    assert.deepEqual(session.titles(), ['Port']);
+    assert.equal(session.controls['#query'].value, q);
+    assert.equal(new URL(session.location.href).searchParams.get('q'), q);
+  }
+  assert.deepEqual((await search('“north gate”', [record('North', 'gate')])).titles(), []);
 });
 
 test('search combines independent words and respects quoted phrases', async () => {
@@ -377,5 +401,226 @@ test('excerpts show the complete phrase and keep Unicode intact at both edges', 
     const excerpt = result.rows()[0].children[1].textContent;
     assert.ok(excerpt.includes(expected), excerpt);
     assert.equal(excerpt, Buffer.from(excerpt).toString());
+  }
+});
+
+test('an empty intersection offers only effective filter changes and keeps the phrase', async () => {
+  const records = [record('Map', 'North gate'),
+    record('Train', 'North gate', {type: 'article', topic_keys: ['rail']}),
+    record('Boat', 'North gate', {type: 'article', topic_keys: ['water']}),
+    record('Other', 'North exit', {type: 'page', topic_keys: ['rail']})];
+  const result = await search('"north gate"', records);
+  const {controls, location, listeners} = result;
+  const type = controls['#page-type'], topic = controls['#topic'];
+  type.options.push({value: 'page'});
+  topic.options.push({value: 'rail'});
+  type.value = 'page';
+  topic.value = 'rail';
+  topic.listeners.change();
+  const original = location.href;
+  assert.deepEqual(controls['#search-recovery'].children.map(button => button.textContent), ['Clear page type (1 page)', 'Clear topic (1 page)']);
+  controls['#search-recovery'].children[0].listeners.click();
+  assert.deepEqual(result.titles(), ['Train']);
+  assert.equal(topic.value, 'rail');
+  assert.equal(new URL(location.href).searchParams.get('q'), '"north gate"');
+  assert.equal(result.document.activeElement, type);
+  location.href = original;
+  listeners.popstate();
+  controls['#search-recovery'].children[1].listeners.click();
+  assert.deepEqual(result.titles(), ['Map']);
+  assert.equal(type.value, 'page');
+  assert.equal(topic.value, '');
+});
+
+test('offer a combined reset only if neither filter alone works', async () => {
+  const result = await search('ticket', [record('Train ticket', '', {type: 'article'}),
+    record('Boat ticket', '', {type: 'article'})]);
+  const controls = result.controls;
+  controls['#page-type'].value = 'page';
+  controls['#topic'].value = 'air';
+  controls['#topic'].listeners.change();
+  assert.deepEqual(controls['#search-recovery'].children.map(button => button.textContent), ['Clear both filters (2 pages)']);
+  controls['#search-recovery'].children[0].listeners.click();
+  assert.deepEqual(result.titles(), ['Train ticket', 'Boat ticket']);
+  controls['#topic'].value = 'air';
+  controls['#query'].value = 'absent';
+  controls['#query'].listeners.input();
+  assert.deepEqual(result.rows(), []);
+  assert.equal(controls['#search-recovery'].hidden, true);
+});
+
+test('recover a query by removing one term, preserving filters, phrases and history', async () => {
+  const article = {type: 'article', topic_keys: ['travel']};
+  const result = await search('"North gate" train ferry', [
+    record('Tour', 'North gate train', article),
+    record('Express', 'North gate train', article),
+    record('Rail', 'ferry train', article),
+    record('Other topic', 'North gate ferry', {type: 'article'}),
+    record('Other type', 'North gate ferry', {topic_keys: ['travel']}),
+    record('Split', 'North station gate train', article),
+  ]);
+  const {controls, location, listeners} = result;
+  const type = controls['#page-type'], topic = controls['#topic'], query = controls['#query'];
+  type.options.push({value: 'article'});
+  topic.options.push({value: 'travel'});
+  type.value = 'article';
+  topic.value = 'travel';
+  topic.listeners.change();
+  const original = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(buttons().map(b => b.textContent), ['Remove “North gate” (1 page)', 'Remove “ferry” (2 pages)']);
+  buttons()[1].listeners.click();
+  assert.equal(query.value, '"North gate" train');
+  assert.equal(result.document.activeElement, query);
+  assert.deepEqual(result.titles(), ['Tour', 'Express']);
+  assert.equal(new URL(location.href).searchParams.get('q'), query.value);
+  assert.equal(controls['#search-recovery'].hidden, true);
+  location.href = original;
+  listeners.popstate();
+  assert.equal(query.value, '"North gate" train ferry');
+  buttons()[0].listeners.click();
+  assert.deepEqual(result.titles(), ['Rail']);
+  assert.equal(type.value, 'article');
+  assert.equal(topic.value, 'travel');
+});
+
+test('recover an empty search by relaxing one term and one filter together', async () => {
+  const session = await search('"north gate" express', [
+    record('Port', 'north gate direct', {type: 'article', topic_keys: ['boats']}),
+    record('Lane', 'north gate direct', {topic_keys: ['travel']}),
+    record('Wrong on both', 'north gate direct', {topic_keys: ['boats']}),
+    record('Two missing terms', 'north station gate', {type: 'article', topic_keys: ['travel']}),
+  ]);
+  const {controls, location, listeners} = session;
+  const type = controls['#page-type'], topic = controls['#topic'], query = controls['#query'];
+  type.options.push({value: 'article'});
+  topic.options.push({value: 'travel'});
+  type.value = 'article';
+  topic.value = 'travel';
+  topic.listeners.change();
+  const original = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(buttons().map(b => b.textContent), [
+    'Remove “express” and clear page type (1 page)', 'Remove “express” and clear topic (1 page)',
+  ]);
+  buttons()[1].listeners.click();
+  assert.deepEqual(session.titles(), ['Port']);
+  assert.equal(type.value, 'article');
+  assert.equal(topic.value, '');
+  assert.equal(query.value, '"north gate"');
+  assert.equal(session.document.activeElement, query);
+  location.href = original;
+  listeners.popstate();
+  buttons()[0].listeners.click();
+  assert.deepEqual(session.titles(), ['Lane']);
+  assert.equal(topic.value, 'travel');
+  assert.equal(type.value, '');
+});
+
+test('recover only a real single omission, even with adjacent or unfinished quotes', async () => {
+  const {controls, titles} = await search('train"wrong stop"seat', [record('Train seat')]);
+  const buttons = () => controls['#search-recovery'].children;
+  const query = controls['#query'];
+  buttons()[0].listeners.click();
+  assert.equal(query.value, 'train seat');
+  assert.deepEqual(titles(), ['Train seat']);
+  for (const text of ['wrong', 'train wrong missing', 'train wrong wrong', '"" wrong', 'train']) {
+    query.value = text;
+    query.listeners.input();
+    assert.equal(buttons().length, 0);
+  }
+  query.value = 'train "wrong stop';
+  query.listeners.input();
+  assert.equal(buttons()[0].textContent, 'Remove “wrong stop” (1 page)');
+  buttons()[0].listeners.click();
+  assert.equal(query.value, 'train');
+});
+
+test('relax one isolated quoted phrase explicitly under active filters, with Back', async () => {
+  const s = await search('“north gate”', [
+    record('Station', 'north station gate', {type: 'article', topic_keys: ['travel']}),
+    record('North', 'gate'),
+    record('South', 'gate', {type: 'article', topic_keys: ['travel']}),
+  ]);
+  const {controls, location, listeners} = s;
+  const topic = controls['#topic'];
+  topic.options.push({value: 'travel'});
+  topic.value = 'travel';
+  topic.listeners.change();
+  const before = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(s.titles(), []);
+  assert.deepEqual(buttons().map(b => b.textContent), ['Search for the words separately (1 page)']);
+  buttons()[0].listeners.click();
+  assert.deepEqual(s.titles(), ['Station']);
+  assert.equal(topic.value, 'travel');
+  assert.equal(controls['#query'].value, 'north gate');
+  location.href = before;
+  listeners.popstate();
+  assert.deepEqual(s.titles(), []);
+  assert.equal(controls['#query'].value, '“north gate”');
+  const exact = await search('"north gate"', [record('Exact', 'north gate')]);
+  assert.equal(exact.controls['#search-recovery'].children.length, 0);
+});
+
+test('exclude words or complete phrases, with a literal fallback and recovery', async () => {
+  const records = [record('Station', 'city train'), record('Port', 'city late train'),
+    record('Airport', 'city late plane'), record('Outskirts', 'city -train')];
+  assert.deepEqual((await search('city -“late train”', records)).titles(), ['Station', 'Airport', 'Outskirts']);
+  assert.deepEqual((await search('city -train', records)).titles(), ['Airport']);
+  assert.deepEqual((await search('city "-train"', records)).titles(), ['Outskirts']);
+  assert.deepEqual((await search('city -late -train', records)).titles(), []);
+  assert.deepEqual((await search('city -', records)).titles(), ['Outskirts']);
+  const session = await search('city -train', records.slice(0, 2));
+  const button = session.controls['#search-recovery'].children.find(b => b.textContent === 'Remove exclusion “train” (2 pages)');
+  assert.ok(button);
+  button.listeners.click();
+  assert.equal(session.controls['#query'].value, 'city');
+  assert.deepEqual(session.titles(), ['Station', 'Port']);
+});
+
+test('use published paths and exact filenames alone, with exclusions or with other terms', async () => {
+  const records = [
+    record('Station', 'train', {url:'/writing/june.html', source:'/writing/june.md', type:'article'}),
+    record('City', 'train', {url:'/june.html', source:'/june.md'}),
+    record('Port', 'boat', {url:'/writing/late-june.html'}),
+  ];
+  for (const term of ['writing/june.md', '/writing/june.html', 'train writing/june.html']) {
+    assert.deepEqual((await search(term, records)).titles(), ['Station']);
+  }
+  assert.deepEqual((await search('june.md', records)).titles(), ['Station', 'City']);
+  assert.deepEqual((await search('/june.md', records)).titles(), ['City']);
+  assert.deepEqual((await search('train -writing/june.md', records)).titles(), ['City']);
+  for (const term of ['une.html', 'writing/june', 'late-june.md', 'https://other.example/june.md']) {
+    assert.deepEqual((await search(term, records)).titles(), []);
+  }
+});
+
+test('relax a phrase without losing adjacent terms, exclusions or topic, with Back', async () => {
+  const travel = {topic_keys: ['travel']};
+  const records = [record('Station', 'city north station gate', travel), record('Pier', 'city north pier gate closed', travel),
+    record('Field', 'city gate north'), record('Port', 'city north', travel), record('Airport', 'gate north', travel)];
+  const s = await search('city«north gate» -closed', records);
+  const {controls, location, listeners} = s;
+  const topic = controls['#topic'];
+  topic.options.push({value: 'travel'});
+  topic.value = 'travel';
+  topic.listeners.change();
+  const before = location.href;
+  const buttons = () => controls['#search-recovery'].children;
+  assert.deepEqual(s.titles(), []);
+  assert.deepEqual(buttons().map(b => b.textContent), [
+    'Search “north gate” as separate words (1 page)', 'Remove “north gate” (2 pages)']);
+  buttons()[0].listeners.click();
+  assert.deepEqual(s.titles(), ['Station']);
+  assert.equal(topic.value, 'travel');
+  assert.equal(controls['#query'].value, 'city north gate -closed');
+  location.href = before;
+  listeners.popstate();
+  assert.deepEqual(s.titles(), []);
+  assert.equal(controls['#query'].value, 'city«north gate» -closed');
+  for (const query of ['city "north -closed"', 'city "south gate"', 'city -"gate north" -north']) {
+    const other = await search(query, records);
+    assert.equal(other.controls['#search-recovery'].children.some(b => b.textContent.includes('separate words')), false);
   }
 });
