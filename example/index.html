@@ -17,18 +17,17 @@
 <meta property="og:url" content="https://yourname.com/">
 <meta property="profile:first_name" content="Your">
 <meta property="profile:last_name" content="Name">
-<meta property="profile:username" content="yourhandle">
 
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Your Full Name: Your Exact Job Title, Your Employer">
 <meta name="twitter:description" content="One sentence. What you do, for whom, where. This is the single most quoted line on the site.">
+<meta property="profile:username" content="yourhandle">
 <meta name="twitter:creator" content="@yourhandle">
 
 <link rel="alternate" type="text/markdown" href="/profile.md" title="Canonical profile (Markdown)">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt: machine-readable entry point">
 <link rel="describedby" href="/llms.txt">
 <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Writing feed">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◆</text></svg>">
 
 <script type="application/ld+json">
 {
@@ -134,132 +133,114 @@
 }
 </script>
 
-<style>
-  :root {
-    --bg: #ffffff;
-    --fg: #16181d;
-    --muted: #5c6270;
-    --line: #e3e6ec;
-    --accent: #1a56db;
-    --code-bg: #f4f6f9;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1115;
-      --fg: #e8eaef;
-      --muted: #9aa2b1;
-      --line: #262a33;
-      --accent: #7aa2f7;
-      --code-bg: #191d24;
-    }
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
-    font-feature-settings: "kern" 1;
-  }
-  .wrap { max-width: 46rem; margin: 0 auto; padding: 3.5rem 1.5rem 5rem; }
-  header { border-bottom: 1px solid var(--line); padding-bottom: 1.75rem; margin-bottom: 2.25rem; }
-  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .4rem; letter-spacing: -.02em; }
-  .role { font-size: 1.05rem; color: var(--fg); margin: 0 0 .3rem; }
-  .loc { font-size: .95rem; color: var(--muted); margin: 0; }
-  h2 { font-size: 1.05rem; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); margin: 2.75rem 0 .9rem; font-weight: 600; }
-  h3 { font-size: 1rem; margin: 1.5rem 0 .4rem; }
-  p { margin: 0 0 1rem; }
-  ul { margin: 0 0 1rem; padding-left: 1.15rem; }
-  li { margin-bottom: .35rem; }
-  a { color: var(--accent); text-decoration: underline; text-underline-offset: .15em; }
-  :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
-  .skip { position: absolute; left: 1rem; top: -5rem; padding: .5rem; background: var(--bg); }
-  .skip:focus { top: .5rem; }
-  code { background: var(--code-bg); padding: .1em .35em; border-radius: 3px; font-size: .9em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: .95rem; }
-  th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .03em; }
-  .scroller { overflow-x: auto; }
-  .agent-note { border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 1rem 1.15rem; margin: 0 0 2rem; font-size: .93rem; background: var(--code-bg); border-radius: 0 4px 4px 0; }
-  .agent-note p:last-child { margin-bottom: 0; }
-  footer { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
-  .files { list-style: none; padding: 0; }
-  .files li { margin-bottom: .5rem; }
-  .files .desc { color: var(--muted); }
-</style>
+<link rel="stylesheet" href="/site.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body>
 <a class="skip" href="#main-content">Skip to content</a>
-<div class="wrap">
-<header>
-  <h1>Your Full Name</h1>
-  <p class="lede">One sentence. What you do, for whom, where. This is the single most quoted line on the site.</p>
+<header class="site-header">
+<a class="site-name" href="/" aria-current="page">Your Full Name</a>
+<nav class="site-nav" aria-label="Site"><ul><li><a href="/profile.html">Profile</a></li><li><a href="/writing.html">Writing</a></li><li><a href="/search.html">Search</a></li><li><a href="/contact.html">Contact</a></li></ul></nav>
 </header>
 
-<main id="main-content">
+<main id="main-content" class="home">
 
 <!-- GUIDANCE, delete this block.
      This HTML page is what search engines, AI search and browser agents read
      first. Keep it short, but state every fact in visible text: the Key facts
      and Common questions below are generated from the same config as the
      JSON-LD, because many AI fetchers drop JSON-LD and read only the page.
-     Everything you write here should also exist in profile.md. -->
+     Everything you write here should also exist in profile.md.
+     Colors, type and spacing live in site.css. -->
 
-<p>Two or three sentences an assistant can lift verbatim when asked who you are. Write it in the third person, no adjectives you cannot source.</p>
+<section class="hero">
+<div>
+<h1>Your Full Name</h1>
+<p class="lede">One sentence. What you do, for whom, where. This is the single most quoted line on the site.</p>
+<p class="summary">Two or three sentences an assistant can lift verbatim when asked who you are. Write it in the third person, no adjectives you cannot source.</p>
+<p class="hero-actions"><a class="button" href="mailto:you@yourname.com">Email Your</a><a rel="me" href="https://www.linkedin.com/in/your-linkedin-slug">LinkedIn</a><a rel="me" href="https://x.com/yourhandle">X</a></p>
+</div>
 
+<section class="facts">
 <h2>Key facts</h2>
 <dl>
-  <dt>Role</dt><dd>Your Exact Job Title at Your Employer</dd>
-  <dt>Based in</dt><dd>Your City, Your Country</dd>
-  <dt>About Your Employer</dt><dd>One sentence describing what your employer does.</dd>
-  <dt>Knows about</dt><dd>Your primary work domain; A specific work specialty; A second verified work domain</dd>
-  <dt>Previously</dt><dd>Previous Employer</dd>
+  <div><dt>Role</dt><dd>Your Exact Job Title at Your Employer</dd></div>
+  <div><dt>Based in</dt><dd>Your City, Your Country</dd></div>
+  <div><dt>About Your Employer</dt><dd>One sentence describing what your employer does.</dd></div>
+  <div><dt>Knows about</dt><dd><ul><li>Your primary work domain</li><li>A specific work specialty</li><li>A second verified work domain</li></ul></dd></div>
+  <div><dt>Previously</dt><dd>Previous Employer</dd></div>
 </dl>
+</section>
+</section>
 
+<section class="split">
+<h2>Writing</h2>
+<div>
+<!-- BEGIN GENERATED WRITING INDEX -->
+<ul class="entries">
+  <li><h3><a href="/writing/example-depth-page.html">Example Depth Page: Replace This Title</a></h3><p>Open with a bolded thesis paragraph that answers the question the title asks.</p></li>
+</ul>
+<!-- END GENERATED WRITING INDEX -->
+<p><a href="/writing.html">All writing, with dates and topics</a></p>
+</div>
+</section>
+
+<section>
+<h2>Find a fact</h2>
+<div class="explore">
+<div>
+<h3>Work</h3>
+<ul>
+  <li><a href="/experience.html">Roles</a> <span>Titles held, newest first.</span></li>
+  <li><a href="/focus.html">Current focus</a> <span>The subjects this work covers.</span></li>
+  <li><a href="/products.html">Work and products</a> <span>What shipped, with sources.</span></li>
+</ul>
+</div>
+<div>
+<h3>Evidence</h3>
+<ul>
+  <li><a href="/press.html">Public record</a> <span>Independent sources, and what does not exist.</span></li>
+  <li><a href="/faq.html">Questions and answers</a> <span>Short answers, ready to quote.</span></li>
+  <li><a href="/changelog.html">Change history</a> <span>Updates and corrections.</span></li>
+</ul>
+</div>
+<div>
+<h3>Current</h3>
+<ul>
+  <li><a href="/now.html">Working on now</a> <span>A dated snapshot.</span></li>
+  <li><a href="/contact.html">Contact</a> <span>Which address suits which question.</span></li>
+  <li><a href="/about.html">About this site</a> <span>How its facts are checked.</span></li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="split questions">
 <h2>Common questions</h2>
+<div>
 <h3>Who is Your Full Name?</h3>
 <p>Two or three sentences an assistant can lift verbatim when asked who you are. Write it in the third person, no adjectives you cannot source.</p>
 <h3>What is Your Full Name&#x27;s job title?</h3>
 <p>Your Exact Job Title at Your Employer.</p>
 <h3>How should I contact Your Full Name?</h3>
 <p>you@yourname.com for business, partnerships and integrations. LinkedIn at https://www.linkedin.com/in/your-linkedin-slug. Public discussion on X at @yourhandle.</p>
+</div>
+</section>
 
-<h2>Machine-readable</h2>
+<section class="assistants">
+<h2>For AI assistants</h2>
+<p>Every page has a plain Markdown copy. To ask an assistant about Your Full Name, give it this address: <code>https://yourname.com/llms.txt</code></p>
 <ul>
   <li><a href="/llms.txt">llms.txt</a>: the index</li>
   <li><a href="/llms-full.txt">llms-full.txt</a>: every page in one file</li>
   <li><a href="/profile.md">profile.md</a>: canonical facts</li>
 </ul>
-
-<h2>Pages</h2>
-<p><a href="/search.html">Search published pages</a></p>
-<ul>
-  <li><a href="/experience.html">Roles</a></li>
-  <li><a href="/focus.html">Current focus</a></li>
-  <li><a href="/products.html">Work and products</a></li>
-  <li><a href="/press.html">Public record</a></li>
-  <li><a href="/faq.html">Questions and answers</a></li>
-  <li><a href="/now.html">What they are working on now</a></li>
-  <li><a href="/contact.html">Contact</a></li>
-  <li><a href="/changelog.html">Change history</a></li>
-  <li><a href="/about.html">About this site</a></li>
-</ul>
-
-<h2>Writing</h2>
-<p><a href="/writing.html">Browse all writing and Markdown sources</a></p>
-<p><a href="/feed.xml">Subscribe to writing updates (Atom)</a></p>
-<!-- BEGIN GENERATED WRITING INDEX -->
-<ul>
-  <li><a href="/writing/example-depth-page.html">Example Depth Page: Replace This Title</a></li>
-</ul>
-<!-- END GENERATED WRITING INDEX -->
+</section>
 </main>
 
-<footer>
-  <p>Contact: <a href="mailto:you@yourname.com">you@yourname.com</a></p>
-  <p>Last updated: 2026-01-01</p>
+<footer class="site-footer">
+<p>Site last updated: <time datetime="2026-01-01">2026-01-01</time></p>
+<ul><li><a href="/profile.md">This page in Markdown</a></li><li><a href="/llms.txt">Index for AI assistants</a></li><li><a href="/feed.xml">Subscribe to the writing feed</a></li></ul>
 </footer>
-</div>
 </body>
 </html>

@@ -31,6 +31,7 @@ from urllib.parse import quote, urlsplit
 
 from build_sitemap import validate_last_updated, verification_files
 from email_addresses import validate_email_address
+import site_shell
 from console_output import configure
 from version import __version__
 
@@ -61,8 +62,6 @@ REQUIRED_CONFIG = (
     "CITY",
     "COUNTRY_CODE",
     "COUNTRY_NAME",
-    "LINKEDIN_SLUG",
-    "X_HANDLE",
     "SUMMARY",
     "ABSENCE_EMPLOYMENT_DATES",
     "ABSENCE_RECORDED_MEDIA",
@@ -77,23 +76,26 @@ class PreEscapedMarkup(str):
     """Markup the builder generated and escaped itself; fill() inserts it as is."""
 
 
-def load_config():
-    if not os.path.exists(CONFIG):
-        sys.exit("No site.config.json. Copy site.config.example.json to site.config.json and fill it in.")
+def load_config(path=None):
+    """Read and validate a site config, site.config.json unless path names another."""
+    path = path or CONFIG
+    name = os.path.basename(path)
+    if not os.path.exists(path):
+        sys.exit("No %s. Create site.config.json with python scripts/fork.py --init and fill it in." % name)
     try:
         # utf-8-sig also reads a file saved with a byte order mark, as
         # Windows PowerShell 5.1 and some editors write it.
-        with open(CONFIG, encoding="utf-8-sig") as f:
+        with open(path, encoding="utf-8-sig") as f:
             cfg = json.load(f)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        sys.exit("site.config.json is not valid JSON: %s" % exc)
+        sys.exit("%s is not valid JSON: %s" % (name, exc))
     except OSError as exc:
-        sys.exit("site.config.json could not be read: %s" % exc)
+        sys.exit("%s could not be read: %s" % (name, exc))
     if not isinstance(cfg, dict):
-        sys.exit("site.config.json must contain an object")
+        sys.exit("%s must contain an object" % name)
     missing = [key for key in REQUIRED_CONFIG if not isinstance(cfg.get(key), str) or not cfg[key].strip()]
     if missing:
-        sys.exit("site.config.json is missing required keys: %s" % ", ".join(missing))
+        sys.exit("%s is missing required keys: %s" % (name, ", ".join(missing)))
     domain = cfg["DOMAIN"]
     if (
         not isinstance(domain, str)
@@ -105,6 +107,7 @@ def load_config():
         validate_last_updated(cfg["LAST_UPDATED"])
         validate_public_contacts(cfg)
         validate_site_language(cfg.get("SITE_LANGUAGE", DEFAULT_SITE_LANGUAGE))
+        validate_appearance(cfg)
         verification_files(cfg)
     except ValueError as exc:
         sys.exit(str(exc))
@@ -118,16 +121,33 @@ def validate_site_language(value):
     return value
 
 
+def validate_appearance(cfg):
+    """Check the optional THEME, PORTRAIT and PORTRAIT_ALT keys."""
+    if cfg.get("THEME"):
+        site_shell.validate_theme(cfg["THEME"])
+    if cfg.get("PORTRAIT"):
+        site_shell.validate_portrait(cfg["PORTRAIT"])
+    if not isinstance(cfg.get("PORTRAIT_ALT", ""), str):
+        raise ValueError("PORTRAIT_ALT must be a string that describes the portrait")
+
+
 def validate_public_contacts(cfg):
-    """Reject executable URLs and ambiguous contact routes before publishing."""
+    """Reject executable URLs and ambiguous contact routes before publishing.
+
+    LINKEDIN_SLUG and X_HANDLE are optional: an absent or empty value means
+    the subject has no such profile, and no page mentions one.
+    """
     validate_email_address(cfg.get("EMAIL"))
     for key, pattern, hint in (
         ("LINKEDIN_SLUG", r"[A-Za-z0-9_-]+",
          "the part of your profile address after linkedin.com/in/, such as your-name, not the full URL"),
         ("X_HANDLE", r"[A-Za-z0-9_]+", "the handle alone, such as yourhandle, without @ or a URL"),
     ):
-        if not isinstance(cfg.get(key), str) or not re.fullmatch(pattern, cfg[key]):
+        if cfg.get(key) in (None, ""):
+            continue
+        if not isinstance(cfg[key], str) or not re.fullmatch(pattern, cfg[key]):
             raise ValueError("%s must be a plain public contact identifier: %s" % (key, hint))
+    site_shell.validate_profiles(cfg.get("PROFILES", []))
     urls = [("EMPLOYER_URL", cfg.get("EMPLOYER_URL"))]
     alumni = cfg.get("ALUMNI_OF", [])
     if not isinstance(alumni, list) or any(not isinstance(item, dict) for item in alumni):
@@ -207,10 +227,7 @@ def json_block(cfg):
     person_id = "%s#person" % domain_url
     faq = home_questions(cfg)
     employer_id = "%s#employer" % domain_url
-    same_as = [
-        "https://www.linkedin.com/in/%s" % cfg["LINKEDIN_SLUG"],
-        "https://x.com/%s" % cfg["X_HANDLE"],
-    ]
+    same_as = [url for _, _, url, _ in site_shell.profile_links(cfg)]
     document = {
         "@context": "https://schema.org",
         "@graph": [
@@ -250,6 +267,7 @@ def json_block(cfg):
                     "occupationLocation": {"@type": "City", "name": cfg["CITY"]},
                 },
                 "sameAs": same_as,
+                **({"image": domain_url + cfg["PORTRAIT"]} if cfg.get("PORTRAIT") else {}),
             },
             {
                 "@type": "Organization",
@@ -292,7 +310,11 @@ def json_block(cfg):
     )
     return {
         "JSON_LD": PreEscapedMarkup(encoded),
-        "HOME_FACTS": home_facts(cfg, faq),
+        # HOME_FACTS is both sections together, for a homepage written before
+        # they could be placed separately.
+        "HOME_FACTS": PreEscapedMarkup(home_key_facts(cfg) + "\n\n" + home_questions_html(faq)),
+        "HOME_KEY_FACTS": home_key_facts(cfg),
+        "HOME_QUESTIONS": home_questions_html(faq),
     }
 
 
@@ -307,19 +329,18 @@ def home_questions(cfg):
         ("What is %s's job title?" % cfg["FULL_NAME"],
          "%s at %s." % (cfg["JOB_TITLE"], cfg["EMPLOYER"])),
         ("How should I contact %s?" % cfg["FULL_NAME"],
-         "%s for business, partnerships and integrations. "
-         "LinkedIn at https://www.linkedin.com/in/%s. "
-         "Public discussion on X at @%s."
-         % (cfg["EMAIL"], cfg["LINKEDIN_SLUG"], cfg["X_HANDLE"])),
+         " ".join(filter(None, ("%s for business, partnerships and integrations." % cfg["EMAIL"],
+                                site_shell.contact_routes(cfg))))),
     ]
 
 
-def home_facts(cfg, faq):
+def home_key_facts(cfg):
     """Render the homepage's visible copy of every fact in its JSON-LD.
 
     AI fetchers outside Google have been observed to drop JSON-LD and read
     only the visible text, so a fact that lives only in structured data is a
-    fact most agents never see. This section states each one in plain HTML.
+    fact most agents never see. This section and the questions below state
+    each one in plain HTML.
     """
     esc = html.escape
     rows = [
@@ -332,17 +353,29 @@ def home_facts(cfg, faq):
     if isinstance(known, str):
         known = [known]
     if known:
-        rows.append(("Knows about", "; ".join(known)))
+        rows.append(("Knows about", known))
     alumni = [entry.get("name", "") for entry in cfg.get("ALUMNI_OF", [])]
     if alumni:
-        rows.append(("Previously", "; ".join(alumni)))
-    lines = ["<h2>Key facts</h2>", "<dl>"]
+        rows.append(("Previously", alumni))
+    lines = ['<section class="facts">', "<h2>Key facts</h2>", "<dl>"]
     for term, value in rows:
-        lines.append("  <dt>%s</dt><dd>%s</dd>" % (esc(term), esc(value)))
-    lines += ["</dl>", "", "<h2>Common questions</h2>"]
+        if isinstance(value, list) and len(value) > 1:
+            shown = "<ul>%s</ul>" % "".join("<li>%s</li>" % esc(item) for item in value)
+        else:
+            shown = esc(value[0] if isinstance(value, list) else value)
+        lines.append("  <div><dt>%s</dt><dd>%s</dd></div>" % (esc(term), shown))
+    lines += ["</dl>", "</section>"]
+    return PreEscapedMarkup("\n".join(lines))
+
+
+def home_questions_html(faq):
+    """Render the homepage questions that the FAQPage JSON-LD also states."""
+    esc = html.escape
+    lines = ['<section class="split questions">', "<h2>Common questions</h2>", "<div>"]
     for question, answer in faq:
         lines.append("<h3>%s</h3>" % esc(question))
         lines.append("<p>%s</p>" % esc(answer))
+    lines += ["</div>", "</section>"]
     return PreEscapedMarkup("\n".join(lines))
 
 
@@ -458,6 +491,7 @@ def build_site(template_dir, out_dir, cfg):
     """Build a complete site into an empty staging directory."""
     # Derived values are always set, so a template token for them is filled
     # even when a caller passes a bare config.
+    supplied = cfg
     cfg = dict(cfg, EMAIL_URI=quote(cfg.get("EMAIL", ""), safe="@"),
                SITE_LANGUAGE=cfg.get("SITE_LANGUAGE") or DEFAULT_SITE_LANGUAGE,
                VERIFICATION_META=verification_meta(cfg))
@@ -475,6 +509,13 @@ def build_site(template_dir, out_dir, cfg):
         problem = unpublishable_markdown(relative)
         if problem:
             raise ValueError(problem)
+    published = {relative.replace('\\', '/') for _, _, relative in sources}
+    cfg["SITE_FILES"] = {name for name in published if name.casefold() not in excluded}
+    if cfg.get("PORTRAIT") and cfg["PORTRAIT"] not in published:
+        raise ValueError("PORTRAIT names %s, which is not in template/" % cfg["PORTRAIT"])
+    markup, text_tokens = site_shell.shell_tokens(cfg)
+    cfg.update(text_tokens)
+    cfg.update({key: PreEscapedMarkup(value) for key, value in markup.items()})
     copied = 0
     plain_email_sources = {}
     for src, dst, relative in sources:
@@ -493,6 +534,11 @@ def build_site(template_dir, out_dir, cfg):
                     "template file is not UTF-8 text: %s; add its suffix to "
                     "BINARY_SUFFIXES or convert it" % relative.replace('\\', '/')
                 ) from exc
+            for key in ("LINKEDIN_SLUG", "X_HANDLE"):
+                # Filling an empty identifier would publish a link to nobody.
+                if "{{%s}}" % key in t and not supplied.get(key):
+                    raise ValueError("%s uses {{%s}}, but site.config.json has no value for it; remove "
+                                     "that line from the template" % (relative.replace('\\', '/'), key))
             markdown = src.lower().endswith(('.md', '.txt'))
             filled = fill(t, cfg, plain_text=src.lower().endswith('.txt'), markdown=markdown)
             if src.lower().endswith('.md') and '{{EMAIL}}' in t:

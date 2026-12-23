@@ -125,7 +125,7 @@ AddDefaultCharset UTF-8
 </IfModule>
 
 # --- Keep deployment plumbing off the served surface -------------------------
-# Belt and braces. These files should not be uploaded at all. See README.
+# Belt and braces. These files should not be uploaded at all.
 
 <FilesMatch "\.(ps1|sh)$">
   Require all denied

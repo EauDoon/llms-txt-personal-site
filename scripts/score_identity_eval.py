@@ -27,6 +27,8 @@ DEFAULT_CONFIG = ROOT / "site.config.json"
 EXAMPLE_CONFIG = ROOT / "site.config.example.json"
 # The builder's placeholder syntax, so one spelling fills pages and the eval.
 TOKEN = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+# Optional in the site config, so a fork may have no answer to give.
+OPTIONAL_CONFIG_KEYS = ("X_HANDLE", "LINKEDIN_SLUG")
 FILLED_FIELDS = ("question", "gold_answer", "must_include", "must_not_include")
 SCORING_NOTE = (
     "This is mechanical phrase coverage, not a live-model evaluation or proof "
@@ -82,9 +84,15 @@ def fill_question(question: dict[str, object], config: dict[str, object],
 
 def fill_eval(dataset: dict[str, object], config: dict[str, object],
               config_name: str = "the config") -> dict[str, object]:
-    """Return the dataset with each question's tokens filled from config."""
-    return dict(dataset, questions=[fill_question(question, config, config_name)
-                                    for question in dataset["questions"]])
+    """Return the dataset with each question's tokens filled from config.
+
+    A question about an optional profile the subject does not have is left
+    out: the site has no answer to it.
+    """
+    absent = {key for key in OPTIONAL_CONFIG_KEYS if config.get(key) in (None, "")}
+    return dict(dataset, questions=[
+        fill_question(question, config, config_name) for question in dataset["questions"]
+        if not any(set(TOKEN.findall(str(question.get(field, "")))) & absent for field in FILLED_FIELDS)])
 
 
 def self_check(dataset: dict[str, object], questions_with_tokens: set[str]) -> list[str]:

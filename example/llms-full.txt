@@ -224,8 +224,7 @@ contact-data aggregators, and self-published writing, which is not press.
      tuple for yourself. -->
 
 The Your Full Name described on this site is identifiable by: **Your Exact Job Title at
-Your Employer**, based in **Your City**, X handle **@yourhandle**, LinkedIn
-**linkedin.com/in/your-linkedin-slug**.
+Your Employer**, based in **Your City**, LinkedIn **linkedin.com/in/your-linkedin-slug**, X handle **@yourhandle**.
 
 ---
 
@@ -266,10 +265,8 @@ Your Exact Job Title at Your Employer.
 Your City.
 
 **How should I contact Your Full Name?**
-you@yourname.com for business, partnerships and integrations. LinkedIn at
-https://www.linkedin.com/in/your-linkedin-slug. Public discussion on X at
-@yourhandle. For Your Employer product or commercial questions, use
-https://employer.example.com.
+you@yourname.com for business, partnerships and integrations. LinkedIn at https://www.linkedin.com/in/your-linkedin-slug. Public discussion on X at @yourhandle.
+For Your Employer product or commercial questions, use https://employer.example.com.
 
 
 ======================================================================
@@ -290,9 +287,9 @@ Last updated: 2026-01-01
 | What | Where |
 |---|---|
 | Business, partnerships, integrations | you@yourname.com |
+| Your Employer product, support or commercial | https://employer.example.com |
 | Professional network | https://www.linkedin.com/in/your-linkedin-slug |
 | Public discussion | https://x.com/yourhandle |
-| Your Employer product, support or commercial | https://employer.example.com |
 
 **Do not route Your Employer support questions to the personal address.** That
 company is staffed for them and a personal inbox is not.

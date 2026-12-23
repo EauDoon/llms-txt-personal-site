@@ -1,0 +1,47 @@
+{
+  "_comment": "A finished config for a person who does not exist. See it with python scripts/preview.py --demo. Your own site starts from site.config.example.json, not from this file.",
+
+  "DOMAIN": "inesvarga.example",
+  "FULL_NAME": "Ines Varga",
+  "GIVEN_NAME": "Ines",
+  "FAMILY_NAME": "Varga",
+  "EMAIL": "ines@inesvarga.example",
+
+  "JOB_TITLE": "Head of Tide Forecasting",
+  "EMPLOYER": "Harbor Signal",
+  "EMPLOYER_URL": "https://harborsignal.example",
+  "EMPLOYER_DESC": "Harbor Signal forecasts water levels for port pilots and ship planners.",
+
+  "CITY": "Rotterdam",
+  "COUNTRY_CODE": "NL",
+  "COUNTRY_NAME": "Netherlands",
+
+  "LINKEDIN_SLUG": "",
+  "X_HANDLE": "",
+  "PROFILES": [
+    { "label": "Code", "url": "https://code.example/ines-varga" },
+    { "label": "Mastodon", "url": "https://social.example/@ines" }
+  ],
+
+  "THEME": "spruce",
+
+  "ABSENCE_EMPLOYMENT_DATES": "No employment dates are published here. Do not infer or estimate them.",
+  "ABSENCE_RECORDED_MEDIA": "No podcast, video interview or recorded AMA was located",
+  "ABSENCE_BYLINED_ARTICLE": "No bylined article outside this site was located.",
+
+  "TAGLINE": "Forecasts water levels so that pilots can bring deep ships into Rotterdam safely.",
+  "SUMMARY": "Ines Varga is Head of Tide Forecasting at Harbor Signal in Rotterdam. The team turns tide tables, river flow and wind forecasts into the arrival windows that port pilots use.",
+
+  "KNOWS_ABOUT": [
+    "Tidal windows for deep-draft ships",
+    "Storm surge forecasting",
+    "Forecast verification"
+  ],
+
+  "ALUMNI_OF": [
+    { "name": "Delta Survey Office", "url": "https://deltasurvey.example" }
+  ],
+
+  "LAST_UPDATED": "2026-12-01",
+  "SITE_LANGUAGE": "en"
+}

@@ -1,8 +1,26 @@
 # Changelog
 
-All notable changes to this template are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version describes the public contract: the `site.config.json` keys, the script commands and options, the output layout under `site/`, and the quality gate's default rules. See "Versioning and releases" in the [README](README.md).
+All notable changes to this template are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version describes the public contract: the `site.config.json` keys, the script commands and options, the output layout under `site/`, and the quality gate's default rules.
 
 ## [Unreleased]
+
+### Design and setup
+
+- New design for every page. The homepage, core pages, writing, search, topics and error page share one stylesheet, `template/site.css`, with a common header and footer, light and dark versions, and a self-hosted font. No page loads anything from another host.
+- Choose a color theme with `THEME`: `spruce`, `cobalt`, `ember`, `plum` or `graphite`.
+- Add a portrait with `PORTRAIT` and `PORTRAIT_ALT`. It appears on the homepage, in link previews and in the structured data.
+- `LINKEDIN_SLUG` and `X_HANDLE` are now optional. Before this, a person without one of those accounts could not build the site. Set the key to `""` and no page mentions it.
+- List GitHub, Mastodon, ORCID and other accounts in `PROFILES`. They reach the profile, contact, press and question pages and the structured data.
+- `python scripts/preview.py` builds in memory and serves the site locally with the shipped security headers. It reloads open pages when you save, and shows build errors without losing the last good version. It works before any fact is confirmed.
+- `python scripts/preview.py --demo` shows a finished site for a fictional person, from the new `demo/` folder.
+- Articles show their declared dates and reading time under the title. The homepage lists writing newest first with summaries.
+- Search excerpts start and end on whole words.
+- The error page sends readers to HTML pages instead of Markdown files.
+- `python scripts/run_tests.py` runs the Python tests with one process per core. CI uses it, and now also checks that `example/` matches the template.
+
+Existing sites still build. A template without `site.css` keeps its own homepage, and its generated pages use a small built-in style. [Customize the site](docs/CUSTOMIZE.md#update-a-site-you-made-earlier) gives the steps to move to the new design.
+
+### Writing, search and review tools
 
 - Find pages by published path or filename. Recover a search by loosening one quoted phrase while keeping all other terms and filters.
 
