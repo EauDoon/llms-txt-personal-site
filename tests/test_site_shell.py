@@ -94,8 +94,10 @@ class ThemeTests(SiteCase):
         self.assertIn("--accent: light-dark(%s, %s);" % THEMES[DEFAULT_THEME]["accent"], files["site.css"])
 
     def test_an_unknown_theme_is_refused_with_the_choices(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "THEME must be one of: spruce, cobalt"):
-            self.config(THEME="neon")
+        for value in ("neon", ["spruce"], {"name": "spruce"}, 7):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SystemExit, "THEME must be one of: spruce, cobalt"):
+                    self.config(THEME=value)
 
 
 class ProfileTests(SiteCase):
@@ -197,6 +199,23 @@ class ShellTests(SiteCase):
             if name.endswith(".html"):
                 header = text.split('<header class="site-header">', 1)[1].split("</header>", 1)[0]
                 self.assertNotIn("/contact.html", header, name)
+
+    def test_the_homepage_footer_links_only_a_profile_that_is_published(self) -> None:
+        self.assertIn('<a href="/profile.md">This page in Markdown</a>', self.build()["index.html"])
+        (self.template / "profile.md").unlink()
+        shutil.rmtree(self.site)
+        footer = self.build()["index.html"].split('<footer class="site-footer">', 1)[1]
+        self.assertNotIn("/profile.md", footer)
+
+    def test_articles_on_an_older_homepage_keep_its_colors_and_a_readable_width(self) -> None:
+        (self.template / "site.css").unlink()
+        index = self.template / "index.html"
+        old = "<style>:root { --mine: #123456; } body { margin: 0; } .wrap { max-width: 46rem; }</style>"
+        index.write_text(index.read_text(encoding="utf-8").replace("{{HEAD_ASSETS}}", old), encoding="utf-8")
+        page = self.build()["writing/example-depth-page.html"]
+        self.assertIn(old, page)
+        self.assertRegex(page.split(old, 1)[1], r"body \{[^}]*max-width: 48rem; padding: 2rem")
+        self.assertIn(".table-scroll { overflow-x: auto", page)
 
     def test_a_template_made_before_the_stylesheet_still_builds(self) -> None:
         for name in ("site.css", "favicon.svg"):

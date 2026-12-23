@@ -23,6 +23,7 @@ import fnmatch
 import io
 import json
 import mimetypes
+import os
 import shutil
 import sys
 import tempfile
@@ -81,10 +82,15 @@ class Source:
 
     def snapshot(self):
         """Return a value that changes when any input file changes."""
-        roots = [self.template] + ([self.pages] if self.pages else [])
+        paths = [self.config]
+        for root in [self.template] + ([self.pages] if self.pages else []):
+            # A folder or file may go away while it is listed. The next poll
+            # sees the settled state.
+            with contextlib.suppress(OSError):
+                paths += sorted(root.rglob("*"))
         found = []
-        for path in [self.config] + [item for root in roots for item in sorted(root.rglob("*"))]:
-            with contextlib.suppress(OSError):  # an editor may replace a file while it is listed
+        for path in paths:
+            with contextlib.suppress(OSError):
                 status = path.stat()
                 found.append((str(path), status.st_mtime_ns, status.st_size))
         return found
@@ -121,6 +127,12 @@ def header_rules(text):
             name, _, value = line.strip().partition(":")
             rules[-1][1].append((name.strip(), value.strip()))
     return rules
+
+
+class LocalServer(ThreadingHTTPServer):
+    # On Windows this option lets a second preview take a port that is in use,
+    # and the browser may then show either site.
+    allow_reuse_address = os.name != "nt"
 
 
 class Preview:
@@ -207,7 +219,7 @@ class Preview:
             def do_HEAD(self):
                 self.answer(False)
 
-        return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        return LocalServer(("127.0.0.1", port), Handler)
 
 
 def describe(source, demo):

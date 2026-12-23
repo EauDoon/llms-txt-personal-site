@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -104,6 +105,19 @@ class RebuildTests(unittest.TestCase):
             (repo / "site.config.json").write_text(json.dumps(dict(config, FULL_NAME="Ada Example")), encoding="utf-8")
             self.assertIn(b"Ada Example", Source(repo).build()["index.html"])
             self.assertFalse((repo / "site").exists())
+
+    def test_a_folder_that_goes_away_during_a_poll_does_not_stop_the_preview(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Source(make_repo(directory, "template"))
+            with patch.object(Path, "rglob", side_effect=FileNotFoundError("template/writing")):
+                self.assertEqual([name for name, _, _ in source.snapshot()], [str(source.config)])
+
+    def test_a_port_in_use_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            preview = Preview(Source(make_repo(directory, "template")))
+            with preview.server(0) as first:
+                with self.assertRaises(OSError):
+                    preview.server(first.server_port).server_close()
 
     def test_a_failed_rebuild_keeps_the_last_good_version_and_says_why(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
