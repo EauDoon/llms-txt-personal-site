@@ -79,7 +79,7 @@ A static personal site is not an A2A server. Set `A2A_AGENT_CARD_PATH` to a loca
 
 A template without `site.css` still builds and keeps its own homepage. Its generated pages use a small built-in style. To move to the shared design:
 
-1. Copy the new `scripts/`, and add `template/site.css`, `template/favicon.svg`, `template/fonts/` and `LICENSES/`.
+1. If you wrote your own `template/site.css`, rename it and update the link in your homepage. Then copy the new `scripts/`, and add `template/site.css`, `template/favicon.svg`, `template/fonts/` and `LICENSES/`.
 2. Run `python scripts/preview.py`. The generated pages and articles now use the shared design.
 3. Take the new `template/index.html` and `template/404.html`, then move your own changes across.
 4. In `profile.md`, `contact.md`, `faq.md` and `press.md`, replace hand-written LinkedIn and X lines with the tokens in the current template, such as `{{PROFILE_LINK_ROWS}}`. Do this before you blank `LINKEDIN_SLUG` or `X_HANDLE`. The build stops and names any page that still needs the missing value.

@@ -193,8 +193,10 @@ button[hidden] { display: none; }
   .portrait { justify-self: end; width: min(100%, 22rem); }
   .outlined { display: grid; grid-template-columns: minmax(0, var(--measure)) minmax(14rem, 18rem); column-gap: clamp(2.5rem, 6vw, 5rem); align-content: start; justify-content: space-between; }
   .outlined > * { grid-column: 1; }
-  .outlined > .page-head { grid-column: 1 / -1; }
+  .outlined > .page-head { grid-column: 1 / -1; grid-row: 1; }
   .outlined > .outline { grid-column: 2; grid-row: 2 / span 3; align-self: start; position: sticky; top: 1.5rem; max-height: calc(100vh - 3rem); overflow-y: auto; }
+  /* A page with text before its title has no page head to sit under. */
+  .outlined:not(:has(> .page-head)) > .outline { grid-row: 1 / span 3; }
   .split { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); column-gap: 3rem; }
 }
 @media print {

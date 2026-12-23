@@ -513,9 +513,16 @@ def build_site(template_dir, out_dir, cfg):
     cfg["SITE_FILES"] = {name for name in published if name.casefold() not in excluded}
     if cfg.get("PORTRAIT") and cfg["PORTRAIT"] not in published:
         raise ValueError("PORTRAIT names %s, which is not in template/" % cfg["PORTRAIT"])
+    cfg["SHARED_DESIGN"] = False
+    for src, _, relative in sources:
+        if relative == "site.css":
+            with open(src, encoding="utf-8", errors="replace") as css:
+                cfg["SHARED_DESIGN"] = site_shell.is_shared_design(css.read())
     markup, text_tokens = site_shell.shell_tokens(cfg)
-    cfg.update(text_tokens)
-    cfg.update({key: PreEscapedMarkup(value) for key, value in markup.items()})
+    # A fork's own config key keeps its value when a built-in token has its name.
+    for key, value in [*text_tokens.items(), *((key, PreEscapedMarkup(value)) for key, value in markup.items())]:
+        if key not in supplied:
+            cfg[key] = value
     copied = 0
     plain_email_sources = {}
     for src, dst, relative in sources:

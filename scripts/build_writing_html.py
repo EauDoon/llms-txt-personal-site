@@ -971,7 +971,7 @@ def run(site_dir, cfg):
     wr = os.path.join(site_dir, "writing")
     idx = os.path.join(site_dir, "index.html")
     style = ""
-    if not site_shell.has_file(cfg, "site.css") and os.path.exists(idx):
+    if not cfg.get("SHARED_DESIGN") and os.path.exists(idx):
         with open(idx, encoding="utf-8") as index:
             m = re.search(r"<style>.*?</style>", index.read(), re.DOTALL)
         style = "%s\n%s" % (m.group(0), OLD_TEMPLATE_STYLE) if m else ""

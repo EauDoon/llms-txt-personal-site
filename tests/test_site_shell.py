@@ -126,12 +126,21 @@ class ProfileTests(SiteCase):
                       [dict(good, label="LinkedIn")], [dict(good, label="| Git")], [dict(good, label="[Git](x)")],
                       [dict(good, url="http://github.com/example")], [dict(good, url="javascript:alert(1)")],
                       [dict(good, url="https://user:pass@github.com/")], [dict(good, url='https://a.example/"><b>')],
-                      [dict(good, url="https://a.example:99999/")], [dict(good, extra=1)]):
+                      [dict(good, url="https://a.example:99999/")],
+                      [dict(good, url="https://a.example/John_Smith_Jr.")], [dict(good, url="https://a.example/?")], [dict(good, extra=1)]):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     validate_profiles(value)
                 with self.assertRaisesRegex(SystemExit, "PROFILES"):
                     self.config(PROFILES=value)
+
+    def test_underscores_in_an_address_stay_in_every_page(self) -> None:
+        url = "https://www.instagram.com/_ines_"
+        files = self.build(PROFILES=[{"label": "Instagram", "url": url}])
+        for name in ("press.html", "profile.html", "contact.html", "faq.html"):
+            with self.subTest(page=name):
+                self.assertIn('<a href="%s">%s</a>' % (url, url), files[name])
+                self.assertNotIn("<em>ines", files[name])
 
     def test_a_template_that_needs_an_absent_handle_says_which_file(self) -> None:
         with (self.template / "now.md").open("a", encoding="utf-8") as page:
@@ -201,6 +210,21 @@ class ShellTests(SiteCase):
         for name in ("index.html", "writing.html", "writing/two.html"):
             with self.subTest(page=name):
                 self.assertNotRegex(files[name], r"</a><a |</span><span|</span><a |</a><span")
+
+    def test_a_stylesheet_the_fork_wrote_is_not_taken_for_the_shared_one(self) -> None:
+        (self.template / "site.css").write_text("body { color: teal; }\n", encoding="utf-8")
+        files = self.build()
+        for name in ("search.html", "profile.html", "writing/example-depth-page.html"):
+            with self.subTest(page=name):
+                self.assertNotIn('href="/site.css"', files[name])
+                self.assertIn(".table-scroll", files[name])
+        self.assertEqual(files["site.css"], "body { color: teal; }\n")
+
+    def test_a_config_key_the_fork_already_uses_keeps_its_value(self) -> None:
+        with (self.template / "now.md").open("a", encoding="utf-8") as page:
+            page.write("\n{{INITIALS}} says {{SITE_FOOTER}}\n")
+        files = self.build(INITIALS="J.R.R.T.", SITE_FOOTER="my <footer>")
+        self.assertIn("J.R.R.T. says my &lt;footer&gt;", files["now.md"])
 
     def test_the_header_leaves_out_a_core_page_the_fork_removed(self) -> None:
         (self.template / "contact.md").unlink()
