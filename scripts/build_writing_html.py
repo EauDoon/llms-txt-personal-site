@@ -814,6 +814,8 @@ body { box-sizing: border-box; max-width: 48rem; padding: 2rem 1.25rem; margin: 
 pre, .table-scroll { overflow-x: auto; max-width: 100%; }
 pre { padding: 1rem; background: var(--code-bg, transparent); }
 h2, h3, h4 { scroll-margin-top: 1rem; }
+.site-nav ul, .site-footer ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding: 0; list-style: none; }
+.meta span, .meta a { margin-right: .75rem; }
 .outline { border-left: 3px solid var(--line, #ddd); padding-left: 1rem; margin: 2rem 0; }
 @media print { nav, .skip { display: none; } a { color: inherit; } body { max-width: none; padding: 0; } }
 </style>"""
@@ -901,9 +903,9 @@ def render_page(slug, source, cfg, style=""):
     language = cfg.get("SITE_LANGUAGE") or "en"
     # Only dates the article declares are shown; the site date is in the footer.
     declared = [("Published", published), ("Updated", modified if meta.get("updated") else None)]
-    facts = "".join('<span>%s <time datetime="%s">%s</time></span>' % (label, value, value)
+    facts = " ".join('<span>%s <time datetime="%s">%s</time></span>' % (label, value, value)
                     for label, value in declared if value)
-    facts += "<span>%s</span>" % reading_estimate(md)
+    facts = (facts + " <span>%s</span>" % reading_estimate(md)).strip()
     route = "/writing/%s.md" % quote(slug, safe="-._~")
     image = site_shell.social_image(cfg)
     return SHELL.format(

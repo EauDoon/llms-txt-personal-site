@@ -24,6 +24,7 @@ import io
 import json
 import mimetypes
 import os
+import secrets
 import shutil
 import sys
 import tempfile
@@ -49,15 +50,18 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8"}
 RELOAD_SCRIPT = b""""use strict";
 (() => {
-  let build = null;
+  // The build this page came from, so a restart or an early save is noticed.
+  const build = document.currentScript.dataset.build;
   const note = document.createElement("p");
   note.setAttribute("role", "status");
   note.style.cssText = "position:fixed;inset:auto 1rem 1rem;margin:0;padding:1rem;background:#8a1c1c;color:#fff;z-index:9;border-radius:8px;white-space:pre-wrap";
   setInterval(async () => {
     try {
       const state = await (await fetch("/__preview/state", { cache: "no-store" })).json();
-      if (build !== null && state.build !== build) location.reload();
-      build = state.build;
+      if (state.build !== build) {
+        location.reload();
+        return;
+      }
       note.textContent = state.error ? "Build failed, showing the last good version.\\n" + state.error : "";
       if (state.error) document.body.append(note);
       else note.remove();
@@ -140,7 +144,7 @@ class Preview:
 
     def __init__(self, source, reload=True):
         self.source, self.reload = source, reload
-        self.files, self.rules, self.number, self.error = {}, [], 0, ""
+        self.files, self.rules, self.build, self.error = {}, [], "", ""
 
     def rebuild(self):
         """Build once. A failure keeps the last good version and sets error."""
@@ -151,7 +155,7 @@ class Preview:
             return False
         self.rules = header_rules(files.get("_headers", b"").decode("utf-8"))
         self.files, self.error = files, ""
-        self.number += 1
+        self.build = secrets.token_hex(8)  # after files: a page never claims a newer build than it is
         return True
 
     def respond(self, target, accept=""):
@@ -161,11 +165,11 @@ class Preview:
         except ValueError:
             return 400, [("Content-Type", TYPES[".txt"])], b"Bad request\n"
         if path == "/__preview/state":
-            state = json.dumps({"build": self.number, "error": self.error}).encode("utf-8")
+            state = json.dumps({"build": self.build, "error": self.error}).encode("utf-8")
             return 200, [("Content-Type", TYPES[".json"])], state
         if path == "/__preview/reload.js":
             return 200, [("Content-Type", TYPES[".js"])], RELOAD_SCRIPT
-        files, status = self.files, 200
+        build, files, status = self.build, self.files, 200
         name = path.removeprefix("/")
         if not name or name.endswith("/"):
             name += "index.html"
@@ -184,7 +188,8 @@ class Preview:
         if suffix in (".html", ".md"):
             headers["Vary"] = "Accept"
         if suffix == ".html" and self.reload:
-            body = body.replace(b"</body>", b'<script src="/__preview/reload.js" defer></script></body>', 1)
+            body = body.replace(b"</body>", b'<script src="/__preview/reload.js" data-build="%s" defer></script></body>'
+                                % build.encode("ascii"), 1)
         return status, list(headers.items()), body
 
     def server(self, port):

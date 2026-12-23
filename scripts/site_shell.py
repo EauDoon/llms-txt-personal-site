@@ -60,6 +60,8 @@ a { color: light-dark(#1646ad,#94bbff); } :focus-visible { outline: 3px solid cu
 input,button,select { font: inherit; padding: .6rem; max-width: 100%; min-height: 44px; box-sizing: border-box; }
 input,select { width: 100%; } form { display: grid; gap: .75rem; } label { display: block; }
 .skip { position: absolute; top: -5rem; } .skip:focus { top: .5rem; }
+.site-nav ul,.site-footer ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding: 0; list-style: none; }
+.meta span,.meta a { margin-right: .75rem; }
 pre,.table-scroll { overflow-x: auto; max-width: 100%; }
 @media print { nav,.skip { display: none; } }
 </style>"""
@@ -219,7 +221,7 @@ def shell_tokens(cfg):
         "SITE_FOOTER_HOME": site_footer(cfg, "/profile.md" if has_file(cfg, "profile.md") else None, email=False),
         "SOCIAL_META": "\n".join(social),
         "HOME_PORTRAIT": portrait,
-        "HOME_PROFILE_LINKS": "".join('<a rel="me" href="%s">%s</a>' % (esc(url, quote=True), esc(label))
+        "HOME_PROFILE_LINKS": " ".join('<a rel="me" href="%s">%s</a>' % (esc(url, quote=True), esc(label))
                                       for label, _, url, _ in links),
         "THEME_TOKENS": theme_tokens(theme),
         "THEME_ACCENT": THEMES[theme]["accent"][0],

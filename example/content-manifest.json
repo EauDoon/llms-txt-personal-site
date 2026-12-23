@@ -102,8 +102,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 9840,
-      "sha256": "1d755498dc852948e6d2d331d160513532e748140197e55617d51ace8315a51c"
+      "bytes": 9842,
+      "sha256": "b4d2f48beecd730984e37fdcae4cc8dadce95b176383e720854564126407577d"
     },
     {
       "path": "llms-full.txt",
@@ -217,8 +217,8 @@
     },
     {
       "path": "writing.html",
-      "bytes": 2778,
-      "sha256": "e7330edca1a21799eab2aef8181388fe0187e93204fcc1468fc55e72fa08355f"
+      "bytes": 2779,
+      "sha256": "643e0700e2b4079a254310c88cc2d1951c09428275cb75dcedf5e47dea106f44"
     },
     {
       "path": "writing.md",
