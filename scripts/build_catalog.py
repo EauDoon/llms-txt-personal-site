@@ -51,7 +51,8 @@ def topic_id(topic):
 
 
 def topic_links(entry):
-    return ''.join('<a href="/topics.html#%s">%s</a>' % (topic_id(topic), html.escape(topic))
+    # The space keeps items apart in extracted text and without site.css.
+    return ' '.join('<a href="/topics.html#%s">%s</a>' % (topic_id(topic), html.escape(topic))
                       for topic in entry['topics'])
 
 
@@ -175,13 +176,13 @@ def run(site_dir, cfg):
     build_related(site_dir, entries)
     rows = []
     for entry in entries:
-        dates = ''.join('<span>%s: <time datetime="%s">%s</time></span>' % (label, date, date)
+        dates = ' '.join('<span>%s: <time datetime="%s">%s</time></span>' % (label, date, date)
                         for label, date in date_labels(entry, cfg))
         rows.append('<li><h2><a href="%s">%s</a></h2><p>%s</p><p class="meta">%s</p><p class="meta">%s</p></li>' % (
             entry["url"], html.escape(entry["title"]), html.escape(entry["summary"]),
-            dates + '<span>%s</span>' % reading_estimate(entry['body']),
-            topic_links(entry) + '<a href="%s" aria-label="Markdown source for %s">Markdown source</a>'
-            % (entry["source"], html.escape(entry["title"], quote=True))))
+            dates + ' <span>%s</span>' % reading_estimate(entry['body']),
+            (topic_links(entry) + ' <a href="%s" aria-label="Markdown source for %s">Markdown source</a>'
+             % (entry["source"], html.escape(entry["title"], quote=True))).strip()))
     body = '<p>Browse %d writing page%s, with original Markdown sources.</p>' % (len(rows), "" if len(rows) == 1 else "s")
     body += '<p>Latest declared article dates first. Articles without dates follow in title order. '
     body += '<a href="/topics.html">Browse by topic</a>, or '

@@ -64,7 +64,10 @@ class ResponseTests(unittest.TestCase):
         self.assertEqual(self.get("/%ff")[0], 400)
 
     def test_the_reload_script_is_external_so_the_policy_allows_it(self) -> None:
-        self.assertIn('<script src="/__preview/reload.js" defer></script></body>', self.get("/")[2])
+        build = json.loads(self.get("/__preview/state")[2])["build"]
+        self.assertIn('<script src="/__preview/reload.js" data-build="%s" defer></script></body>' % build,
+                      self.get("/")[2])
+        self.assertIn("currentScript.dataset.build", self.get("/__preview/reload.js")[2])
         self.assertEqual(self.get("/__preview/reload.js")[1]["Content-Type"], "text/javascript; charset=utf-8")
         quiet = Preview(self.preview.source, reload=False)
         self.assertTrue(quiet.rebuild())
@@ -133,7 +136,7 @@ class RebuildTests(unittest.TestCase):
             self.assertFalse(preview.rebuild())
             self.assertEqual(preview.respond("/now.html"), good)
             state = json.loads(preview.respond("/__preview/state")[2])
-            self.assertEqual(state["build"], 1)
+            self.assertIn('data-build="%s"' % state["build"], good[2].decode("utf-8"))
             self.assertIn("NOT_A_TOKEN", state["error"])
 
             (repo / "site.config.example.json").write_text("{", encoding="utf-8")
@@ -143,7 +146,13 @@ class RebuildTests(unittest.TestCase):
             shutil.copyfile(ROOT / "site.config.example.json", repo / "site.config.example.json")
             page.write_text(text + "\nA new line.\n", encoding="utf-8")
             self.assertTrue(preview.rebuild())
-            self.assertEqual(json.loads(preview.respond("/__preview/state")[2]), {"build": 2, "error": ""})
+            rebuilt = json.loads(preview.respond("/__preview/state")[2])
+            self.assertNotEqual(rebuilt["build"], state["build"])
+            self.assertEqual(rebuilt["error"], "")
+            # A restarted preview must not reuse a build name, or an open tab keeps the old page.
+            restarted = Preview(preview.source)
+            self.assertTrue(restarted.rebuild())
+            self.assertNotEqual(restarted.build, preview.build)
             self.assertIn(b"A new line.", preview.respond("/now.html")[2])
 
 

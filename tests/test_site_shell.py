@@ -193,6 +193,15 @@ class ShellTests(SiteCase):
                     self.assertIn('<a href="/search.html"', text)
         self.assertIn('<a href="/profile.html" aria-current="page">', files["profile.html"])
 
+    def test_items_on_one_line_stay_apart_in_extracted_text(self) -> None:
+        article = self.template / "writing" / "two.md"
+        article.write_text("<!--\ntitle: Two\nabout: Alpha, Beta\npublished: 2026-01-01\nupdated: 2026-01-02\n-->\n"
+                           "# Two\n\nText.\n", encoding="utf-8")
+        files = self.build(PROFILES=[{"label": "GitHub", "url": "https://github.com/example"}])
+        for name in ("index.html", "writing.html", "writing/two.html"):
+            with self.subTest(page=name):
+                self.assertNotRegex(files[name], r"</a><a |</span><span|</span><a |</a><span")
+
     def test_the_header_leaves_out_a_core_page_the_fork_removed(self) -> None:
         (self.template / "contact.md").unlink()
         for name, text in self.build().items():
