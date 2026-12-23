@@ -148,9 +148,11 @@ class BodyAnchors(HTMLParser):
             self.hrefs.add(href)
 
 
-def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=False):
-    if to is not None and (start is not None or withdraw or critical):
-        raise ValueError('use --to on its own')
+def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=False, critical_pairs=False):
+    if to is not None and (start is not None or critical or critical_pairs):
+        raise ValueError('use --to alone or with --withdraw')
+    if critical_pairs and (start is None or withdraw or critical):
+        raise ValueError('use --critical-pairs with --from only')
     if critical and (start is None or withdraw):
         raise ValueError('use --critical with --from and no withdrawal')
     articles = {}
@@ -199,11 +201,34 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
         for source, targets in graph.items():
             for target in targets:
                 reverse[target].append(source)
-        paths = {slug: path[::-1] for slug, path in routes(set(), reverse, to).items()}
-        return {'version': 1, 'to': to, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
+        def incoming(excluded):
+            return {slug: path[::-1] for slug, path in routes(excluded, reverse, to).items()}
+
+        if not withdraw:
+            paths = incoming(set())
+            return {'version': 1, 'to': to, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
 
     if not withdraw:
         paths = routes(set())
+        if critical_pairs:
+            # One member of each pair must interrupt an original shortest path.
+            # The other interrupts an alternative remaining after that removal.
+            candidates = {slug for path in paths.values() for slug in path[1:-1]}
+            losses = []
+            for first in sorted(candidates):
+                alternate = routes({first})
+                seconds = {slug for path in alternate.values() for slug in path[1:-1]}
+                for second in sorted(seconds):
+                    if second in candidates and second < first:
+                        continue
+                    lost = alternate.keys() - routes({first, second}).keys() - {second}
+                    if lost:
+                        # Exclude losses already caused by the second withdrawal alone.
+                        joint = lost & routes({second}).keys()
+                        if joint:
+                            losses.append({'withdraw': sorted([first, second]), 'stranded': sorted(joint)})
+            losses.sort(key=lambda row: (-len(row['stranded']), row['withdraw']))
+            return {'version': 1, 'start': start, 'critical_pairs': losses}
         if critical:
             # A lost route must pass through the omitted article on its original path.
             candidates = {slug for path in paths.values() for slug in path[1:-1]}
@@ -221,9 +246,11 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
                for source in sorted(set(articles) - retired)
                for target in sorted(graph[source].keys() & retired)]
     report = {'version': 1, 'withdraw': sorted(retired), 'repairs': repairs}
-    if start is not None:
-        before, after = routes(set()), routes(retired)
-        report.update(start=start, stranded=[], detours=[])
+    if start is not None or to is not None:
+        trace = routes if to is None else incoming
+        before, after = trace(set()), trace(retired)
+        report['start' if to is None else 'to'] = start if to is None else to
+        report.update(stranded=[], detours=[])
         for slug in sorted(before.keys() - retired):
             if slug not in after:
                 report['stranded'].append(before[slug])
@@ -233,7 +260,12 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
 
 
 def show_links(report):
-    if 'critical' in report:
+    if 'critical_pairs' in report:
+        if not report['critical_pairs']:
+            print('No pair strands an article reachable after either withdrawal alone.')
+        for row in report['critical_pairs']:
+            print('Removing %s together strands %s' % (' and '.join(row['withdraw']), ', '.join(row['stranded'])))
+    elif 'critical' in report:
         if not report['critical']:
             print('No single withdrawal strands another reachable article.')
         for row in report['critical']:
@@ -282,6 +314,7 @@ def main(argv=None):
     links.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
     links.add_argument('--to', metavar='SLUG', help='find reading paths into one article from every other article')
     links.add_argument('--critical', action='store_true', help='rank single withdrawals that break routes from --from')
+    links.add_argument('--critical-pairs', action='store_true', help='find pairs that jointly break a route from --from')
     links.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
@@ -289,7 +322,7 @@ def main(argv=None):
             if args.start is None and not args.withdraw and args.to is None:
                 parser.error('choose --from, --withdraw or --to')
             report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw,
-                                   to=args.to, critical=args.critical)
+                                   to=args.to, critical=args.critical, critical_pairs=args.critical_pairs)
             if args.json:
                 dump_json(report)
             else:

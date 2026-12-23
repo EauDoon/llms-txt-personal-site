@@ -142,6 +142,10 @@ Use `python scripts/article.py links --to methods` to see a shortest reading pat
 
 Use `python scripts/article.py links --from introduction --critical` to find where another link would keep a series connected. The report ranks individual withdrawals by the number of other articles they strand. A longer surviving path does not count as lost. Articles already beyond reach stay out of the count. Add `--json` for the affected slugs.
 
+Use `python scripts/article.py links --to methods --withdraw old-guide` to check which starting articles lose access to `methods`. The report also shows detours in reading order. Repeat `--withdraw` to test a group while keeping the destination.
+
+Use `python scripts/article.py links --from introduction --critical-pairs` to find pairs of articles whose joint removal would strand a reader. A destination counts only if readers can still reach it after either removal alone. This opt-in scan can take longer on a large site.
+
 Before retiring two articles together, run `python scripts/article.py links --withdraw old-guide --withdraw old-method`. The report lists links to repair in the articles that would remain. It retains distinct destinations, including query strings and fragments. Use `--json` for either report.
 
 Add `--from introduction` to see which routes readers lose from that article. The report shows the old route to each newly stranded article and both routes for detours that add clicks. It ignores previously unreachable articles and generated navigation. The starting article must remain published.
