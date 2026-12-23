@@ -113,6 +113,10 @@ def validate_profiles(value):
             valid = False
         if not valid:
             raise ValueError("the PROFILES url for %s must be a plain https:// address" % label)
+        if url[-1] in ".?:":
+            # Text that links itself leaves the last mark out of the address.
+            raise ValueError("the PROFILES url for %s ends in %s, which links would drop; write it as %%%02X"
+                             % (label, url[-1], ord(url[-1])))
     return value
 
 
@@ -139,9 +143,14 @@ def has_file(cfg, name):
     return name in cfg.get("SITE_FILES", ())
 
 
+def is_shared_design(css):
+    """Tell template/site.css from a stylesheet of the same name that a fork wrote for its homepage."""
+    return ".site-header" in css
+
+
 def head_assets(cfg):
     """Return the stylesheet and icon tags, or the inline style of an old template."""
-    tags = ['<link rel="stylesheet" href="/site.css">' if has_file(cfg, "site.css") else FALLBACK_STYLE]
+    tags = ['<link rel="stylesheet" href="/site.css">' if cfg.get("SHARED_DESIGN") else FALLBACK_STYLE]
     if has_file(cfg, "favicon.svg"):
         tags.append('<link rel="icon" href="/favicon.svg" type="image/svg+xml">')
     return "\n".join(tags)
@@ -228,7 +237,7 @@ def shell_tokens(cfg):
     }
     handles = "".join(
         ", X handle **@%s**" % cfg["X_HANDLE"] if label == "X"
-        else ", %s **%s**" % (label, url.removeprefix("https://www.").removeprefix("https://"))
+        else ", %s %s" % (label, url)  # a whole URL, so an underscore in it is never emphasis
         for label, _, url, _ in links)
     text = {
         "INITIALS": initials(cfg),
