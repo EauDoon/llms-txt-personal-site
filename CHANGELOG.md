@@ -4,6 +4,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+- Find pages by published path or filename. Recover a search by loosening one quoted phrase while keeping all other terms and filters.
+
 - Trace lost routes and detours into a destination after withdrawals. Find pairs of articles whose joint withdrawal breaks a reading path.
 
 - Exclude words and quoted phrases from reader searches. When a phrase has no exact matches, try all its words separately without dropping filters.

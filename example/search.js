@@ -95,7 +95,8 @@
     }
     const tokens = parse(phrased);
     const terms = tokens.filter(token => !token.excluded).map(token => token.term);
-    const accepts = (record, token) => record.fields.some(field => field.includes(token.term)) !== token.excluded;
+    const accepts = (record, token) => (record.paths.includes(token.term)
+      || record.fields.some(field => field.includes(token.term))) !== token.excluded;
     const matches = indexed.filter(record => tokens.every(token => accepts(record, token)));
     const matchesType = record => !type.value || record.type === type.value;
     const matchesTopic = record => !topic.value || record.topic_keys.includes(topic.value);
@@ -184,6 +185,14 @@
       } else if (tokens.length > 1) {
         // Count exact one-term omissions separately from omissions that
         // also need one filter lifted. Prefer a single change when possible.
+        const relax = tokens.map(token => {
+          if (!token.phrase || token.excluded) return null;
+          const words = parse(token.label);
+          if (words.length < 2 || words.some(word => word.excluded || word.phrase)) return null;
+          const value = [text.slice(0, token.start).trimEnd(), token.label, text.slice(token.end).trimStart()]
+            .filter(Boolean).join(" ");
+          return { words, value, count: 0 };
+        });
         const counts = tokens.map(() => 0);
         const clearType = tokens.map(() => 0);
         const clearTopic = tokens.map(() => 0);
@@ -194,6 +203,8 @@
           if (first < 0 || !tokens.every((token, i) => i <= first || accepts(record, token))) continue;
           const group = wrongType ? clearType : wrongTopic ? clearTopic : counts;
           group[first]++;
+          const option = relax[first];
+          if (group === counts && option && option.words.every(word => accepts(record, word))) option.count++;
         }
         const single = counts.some(Boolean);
         tokens.forEach(({ label, start, end, excluded }, i) => {
@@ -202,6 +213,10 @@
             // Separate adjacent words even when the removed phrase had no surrounding spaces.
             query.value = [text.slice(0, start).trimEnd(), text.slice(end).trimStart()].join(" ").trim();
           };
+          const option = relax[i];
+          if (option) {
+            offer(`Search “${label}” as separate words`, option.count, query, () => { query.value = option.value; });
+          }
           if (single) {
             offer(`${action} “${label}”`, counts[i], query, remove);
           } else {
@@ -215,7 +230,8 @@
             });
           }
         });
-        if (single) recoveryHint = "No pages match. Remove one search term below to see results.";
+        if (relax.some(option => option?.count)) recoveryHint = "No pages match. Try separate words or remove a term.";
+        else if (single) recoveryHint = "No pages match. Remove one search term below to see results.";
         else if (clearType.some(Boolean) || clearTopic.some(Boolean)) {
           recoveryHint = "No pages match. Remove a term and clear one filter below to see results.";
         }
@@ -276,6 +292,8 @@
         throw new Error("Invalid search index");
       }
       indexed = records.map(record => ({ ...record, fields: [record.title, record.text, record.description || '', ...(record.topics || [])].map(normalize),
+        paths: [record.url, record.source].filter(Boolean)
+          .flatMap(path => [path, path.slice(1), path.slice(path.lastIndexOf("/") + 1)]).map(normalize),
         bodyTerms: normalize(record.text), titleTerms: normalize(record.title) }));
       // A reader may already be browsing the directory while the index downloads.
       const focused = document.querySelector("#search-results a:focus");
