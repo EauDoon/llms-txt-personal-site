@@ -60,8 +60,7 @@ contact-data aggregators, and self-published writing, which is not press.
      tuple for yourself. -->
 
 The Your Full Name described on this site is identifiable by: **Your Exact Job Title at
-Your Employer**, based in **Your City**, X handle **@yourhandle**, LinkedIn
-**linkedin.com/in/your-linkedin-slug**.
+Your Employer**, based in **Your City**, LinkedIn **linkedin.com/in/your-linkedin-slug**, X handle **@yourhandle**.
 
 ---
 

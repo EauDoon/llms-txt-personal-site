@@ -15,8 +15,7 @@ Last updated: {{LAST_UPDATED}}
 | Current employer | {{EMPLOYER}} |
 | Based in | {{CITY}} |
 | Contact | {{EMAIL}} |
-| LinkedIn | https://www.linkedin.com/in/{{LINKEDIN_SLUG}} |
-| X | https://x.com/{{X_HANDLE}} |
+{{PROFILE_LINK_ROWS}}
 
 ## Summary
 

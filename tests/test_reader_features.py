@@ -532,7 +532,8 @@ class ReaderFeatures(unittest.TestCase):
             self.assertIn('href="#%s"' % identifier, page)
             self.assertIn('id="%s"' % identifier, page)
         self.assertNotIn('href="#hidden"', page)
-        self.assertIn('<main id="main-content">', page)
+        self.assertEqual(page.count('id="main-content"'), 1)
+        self.assertIn('<main id="main-content" class="outlined">', page)
 
     def test_outline_names_image_headings_without_moving_bookmarks(self):
         page = render_page("routes", """# Routes

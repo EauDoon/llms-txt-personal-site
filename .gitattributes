@@ -17,3 +17,5 @@ _headers  text eol=lf
 *.gif binary
 *.ico binary
 *.pdf binary
+*.woff2 binary
+*.woff binary

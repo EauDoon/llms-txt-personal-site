@@ -20,7 +20,5 @@ Last updated: {{LAST_UPDATED}}
 {{CITY}}.
 
 **How should I contact {{FULL_NAME}}?**
-{{EMAIL}} for business, partnerships and integrations. LinkedIn at
-https://www.linkedin.com/in/{{LINKEDIN_SLUG}}. Public discussion on X at
-@{{X_HANDLE}}. For {{EMPLOYER}} product or commercial questions, use
-{{EMPLOYER_URL}}.
+{{EMAIL}} for business, partnerships and integrations. {{CONTACT_ROUTES}}
+For {{EMPLOYER}} product or commercial questions, use {{EMPLOYER_URL}}.
