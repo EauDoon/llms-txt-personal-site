@@ -6,6 +6,9 @@ from datetime import date, timedelta
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 import re
+import sys
+import unicodedata
+import uuid
 from pathlib import Path
 
 from build import fill, is_link_like, load_config
@@ -84,7 +87,7 @@ def create_article(repo, slug, title, description='', topics=(), body_path=None,
     return target
 
 
-def maintenance(template, cfg, as_of, days, ahead=None):
+def maintenance(template, cfg, as_of, days, ahead=None, *, topics=()):
     """Keep explicit article review dates separate from the site fallback."""
     today = date.fromisoformat(validate_last_updated(as_of, '--as-of'))
     if days < 1:
@@ -92,12 +95,22 @@ def maintenance(template, cfg, as_of, days, ahead=None):
     if ahead is not None and not 1 <= ahead <= (date.max - today).days:
         raise ValueError('--ahead must be positive and within the supported calendar')
     groups = {}
-    articles = review_articles(template, cfg, body_groups=groups)['articles']
+    def topic_key(topic):
+        return unicodedata.normalize('NFC', ' '.join(topic.split())).casefold()
+
+    selected = {topic_key(topic) for topic in topics}
+    if '' in selected:
+        raise ValueError('--topic needs a nonempty topic')
+    articles = review_articles(template, cfg, body_groups=groups, include_topics=bool(selected))['articles']
+    included = set()
     due, undated, future, upcoming = [], [], [], []
     for article in articles:
         path = article['path']
         if article['errors']:
             raise ValueError(path + ': ' + ', '.join(article['errors']))
+        if selected and not any(topic_key(t) in selected for t in article['topics']):
+            continue
+        included.add(path)
         if article['status'] != 'published':
             continue
         updated = article['updated']
@@ -111,16 +124,51 @@ def maintenance(template, cfg, as_of, days, ahead=None):
             due.append({'path': path, 'updated': updated, 'age_days': age})
         elif ahead is not None and days - age <= ahead:
             upcoming.append({'path': path, 'due_on': (today + timedelta(days=days - age)).isoformat()})
-    matches = sorted(sorted(paths) for paths in groups.values() if len(paths) > 1)
+    matches = sorted(sorted(paths) for group in groups.values()
+                     if len(paths := included.intersection(group)) > 1)
     report = {'version': 1, 'as_of': as_of, 'days': days,
               'due': sorted(due, key=lambda row: (row['updated'], row['path'])),
               'undated': undated, 'future': future, 'matching_bodies': matches}
+    if selected:
+        report.update(topics=sorted(selected), matched_articles=len(included))
     if ahead is not None:
         report.update(ahead=ahead, upcoming=sorted(upcoming, key=lambda row: (row['due_on'], row['path'])))
     return report
 
 
+def calendar_bytes(report, domain):
+    """Export explicit review dates as all-day, local iCalendar events."""
+    dates = [(date.fromisoformat(row['updated']) + timedelta(days=report['days']), row['path'])
+             for row in report['due']]
+    dates.extend((date.fromisoformat(row['due_on']), row['path']) for row in report.get('upcoming', []))
+    lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//llms.txt personal site//Article reviews//EN']
+    stamp = report['as_of'].replace('-', '') + 'T000000Z'
+    for due, path in sorted(dates):
+        uid = uuid.uuid5(uuid.NAMESPACE_URL, 'https://' + domain + '/' + quote(path) + '#review-' + due.isoformat())
+        label = path.replace('\\', '\\\\').replace(',', '\\,').replace(';', '\\;')
+        label = label.replace('\r\n', '\n').replace('\r', '\n').replace('\n', '\\n')
+        lines.extend(['BEGIN:VEVENT', 'UID:' + str(uid), 'DTSTAMP:' + stamp,
+                      'DTSTART;VALUE=DATE:' + due.isoformat().replace('-', ''),
+                      'SUMMARY:Review ' + label, 'TRANSP:TRANSPARENT', 'END:VEVENT'])
+    lines.append('END:VCALENDAR')
+    # RFC 5545 counts octets, including the space on a continuation line.
+    output = bytearray()
+    for line in lines:
+        width = 0
+        for char in line:
+            encoded = char.encode('utf-8')
+            if width + len(encoded) > 75:
+                output.extend(b'\r\n ')
+                width = 1
+            output.extend(encoded)
+            width += len(encoded)
+        output.extend(b'\r\n')
+    return bytes(output)
+
+
 def show_maintenance(report):
+    if 'topics' in report:
+        print('Topics: %s (%d matching articles)' % (', '.join(report['topics']), report['matched_articles']))
     print('As of %s, due after %d days' % (report['as_of'], report['days']))
     for row in report['due']:
         print('Due  %s  %s (%d days)' % (row['path'], row['updated'], row['age_days']))
@@ -308,7 +356,10 @@ def main(argv=None):
     queue.add_argument('--as-of', required=True, help='reference date (YYYY-MM-DD)')
     queue.add_argument('--days', type=int, required=True, help='minimum age in days, inclusive')
     queue.add_argument('--ahead', type=int, help='also list reviews coming due in the next N days')
-    queue.add_argument('--json', action='store_true')
+    queue.add_argument('--topic', action='append', default=[], help='exact topic, repeat for a union')
+    output = queue.add_mutually_exclusive_group()
+    output.add_argument('--json', action='store_true')
+    output.add_argument('--calendar', action='store_true', help='write dated review events as UTF-8 iCalendar')
     links = commands.add_parser('links', help='trace published article links or plan withdrawals')
     links.add_argument('--from', dest='start', metavar='SLUG', help='trace paths or measure withdrawal impact from here')
     links.add_argument('--withdraw', action='append', metavar='SLUG', help='show links to repair, repeat for a set')
@@ -329,8 +380,14 @@ def main(argv=None):
                 show_links(report)
             return 0
         if args.command == 'maintenance':
-            report = maintenance(ROOT / 'template', load_config(), args.as_of, args.days, args.ahead)
-            if args.json:
+            cfg = load_config()
+            report = maintenance(ROOT / 'template', cfg, args.as_of, args.days, args.ahead, topics=args.topic)
+            if args.calendar:
+                for key, reason in [('undated', 'no review date'), ('future', 'future review date')]:
+                    for path in report[key]:
+                        print('Not scheduled (%s): %s' % (reason, path), file=sys.stderr)
+                sys.stdout.buffer.write(calendar_bytes(report, cfg['DOMAIN']))
+            elif args.json:
                 dump_json(report)
             else:
                 show_maintenance(report)

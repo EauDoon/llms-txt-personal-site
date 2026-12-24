@@ -102,7 +102,7 @@ def publication_exclusions(sources, fill, cfg):
     return excluded
 
 
-def review_articles(template, cfg, *, body_groups=None):
+def review_articles(template, cfg, *, body_groups=None, include_topics=False):
     """Read bounded article sources and report editorial work without mutation."""
     from build import fill, is_link_like
     from build_inventory import MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES
@@ -137,6 +137,8 @@ def review_articles(template, cfg, *, body_groups=None):
                 text, heading = markdown_display(body, exclude_headings=True)
                 record.update(status=raw['status'], title=article_title(meta, body, path.stem, heading=heading),
                               published=meta.get('published'), updated=meta.get('updated'))
+                if include_topics:
+                    record['topics'] = [t.strip() for t in meta.get('about', '').split(',') if t.strip()]
                 if path.parent != writing:
                     # The builder renders only writing/<name>.md and refuses a
                     # published nested article; a nested draft is never built.
