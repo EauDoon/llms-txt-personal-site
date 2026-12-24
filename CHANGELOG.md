@@ -12,6 +12,12 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 - Filter the maintenance queue by one or more article topics and export dated review tasks as an iCalendar file with `--calendar`.
 
+### Fixed
+
+- Notes to the author no longer reach readers. The HTML pages always hid the `<!-- ... -->` comments of a Markdown page, but its published `.md` copy and `llms-full.txt` kept them, and the homepage kept the template's `GUIDANCE` block in its source. The build now removes them. The metadata comment of an article stays, and so does a comment in a fenced code block or in inline code on one line. A comment that is never closed stops the build, because it would hide the rest of the page.
+
+- An employer, name or other fact that ends in a full stop, for example `Acme Inc.`, no longer gives two full stops at the end of a sentence.
+
 ## [2.10.0] - 2026-12-23
 
 The previous GitHub release was v1.0.0. The [changelog](https://github.com/EauDoon/llms-txt-personal-site/blob/main/CHANGELOG.md) also describes versions 2.0.0 to 2.9.0, which this release includes. If you come from v1.0.0, read the migration notes in [Review and package a revision](https://github.com/EauDoon/llms-txt-personal-site/blob/main/docs/PUBLICATION.md).

@@ -211,7 +211,53 @@ def fill(text, cfg, plain_text=False, markdown=False):
             # emphasis and code. EMAIL_URI separately carries the URI encoding.
             escaped = re.sub(r'[*_`|\[\]\\]', lambda match: '&#%d;' % ord(match[0]), escaped)
         return escaped
-    return re.sub(r"\{\{([A-Z0-9_]+)\}\}", sub, text)
+
+    def with_stop(m):
+        value = sub(m)
+        # "Acme Inc." already ends the sentence in "at {{EMPLOYER}}."
+        return value if m.group(2) and value.endswith(".") else value + (m.group(2) or "")
+    return re.sub(r"\{\{([A-Z0-9_]+)\}\}(\.(?![.\w]))?", with_stop, text)
+
+
+def without_guidance(text, relative):
+    """Leave the notes to the author out of the published copy.
+
+    The HTML pages never show the comments of a Markdown page. Its Markdown
+    copy and llms-full.txt are what AI assistants read, so the comments must
+    not reach those files either. The metadata comment of an article stays,
+    and so does a comment in a code fence or in inline code. On an HTML page only the
+    template's own GUIDANCE blocks go: other comments can be markers.
+    """
+    relative = relative.replace("\\", "/")
+    suffix = os.path.splitext(relative)[1].lower()
+    if suffix == ".html":
+        return re.sub(r"<!-- GUIDANCE, delete this\b.*?-->\n*", "", text, flags=re.DOTALL)
+    if suffix != ".md":
+        return text
+    from build_writing_html import lines_without_comments, parse_front_matter
+    start = 0
+    if relative.startswith("writing/") and parse_front_matter(text.lstrip("\ufeff"))[0]:
+        start = re.match(r"[\s\ufeff]*<!--.*?-->", text, re.DOTALL).end()
+    source = text[start:].split("\n")
+    visible, unclosed = lines_without_comments(text[start:], nested_fences=True)
+    if unclosed:
+        raise ValueError("a comment is not closed in %s; end it with -->, or use a "
+                         "fenced code block to show it as code" % relative)
+    # The first line of an article body is the end of its metadata line.
+    kept = [visible[0]] if start else []
+    removed = False
+    for before, after in list(zip(source, visible, strict=True))[len(kept):]:
+        if before != after and not after.strip():
+            removed = True
+            continue
+        if removed and kept and kept[-1].strip() and after.strip():
+            # The comment kept two blocks apart, so a blank line must.
+            kept.append("")
+        elif removed and not after.strip() and (not kept or not kept[-1].strip()):
+            continue
+        kept.append(after)
+        removed = False
+    return text[:start] + "\n".join(kept)
 
 
 def json_block(cfg):
@@ -327,7 +373,7 @@ def home_questions(cfg):
     return [
         ("Who is %s?" % cfg["FULL_NAME"], cfg["SUMMARY"]),
         ("What is %s's job title?" % cfg["FULL_NAME"],
-         "%s at %s." % (cfg["JOB_TITLE"], cfg["EMPLOYER"])),
+         "%s at %s." % (cfg["JOB_TITLE"], cfg["EMPLOYER"].removesuffix("."))),
         ("How should I contact %s?" % cfg["FULL_NAME"],
          " ".join(filter(None, ("%s for business, partnerships and integrations." % cfg["EMAIL"],
                                 site_shell.contact_routes(cfg))))),
@@ -541,6 +587,7 @@ def build_site(template_dir, out_dir, cfg):
                     "template file is not UTF-8 text: %s; add its suffix to "
                     "BINARY_SUFFIXES or convert it" % relative.replace('\\', '/')
                 ) from exc
+            t = without_guidance(t, relative)
             for key in ("LINKEDIN_SLUG", "X_HANDLE"):
                 # Filling an empty identifier would publish a link to nobody.
                 if "{{%s}}" % key in t and not supplied.get(key):

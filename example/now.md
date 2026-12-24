@@ -15,8 +15,6 @@ Your Exact Job Title at Your Employer, based in Your City.
 
 ## Current focus
 
-<!-- Three or four bullets. Each links to a depth page if one exists. -->
-
 - **Focus one.** One or two sentences.
 - **Focus two.** One or two sentences.
 

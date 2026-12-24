@@ -13,9 +13,6 @@ Two or three sentences an assistant can lift verbatim when asked who you are. Wr
 **What is Your Full Name's job title?**
 Your Exact Job Title at Your Employer.
 
-<!-- If a variant of your title circulates, say so here and state that both
-     refer to the same role. Agents resolve this badly if you leave it. -->
-
 **Where is Your Full Name based?**
 Your City.
 
