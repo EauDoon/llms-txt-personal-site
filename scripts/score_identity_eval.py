@@ -281,6 +281,34 @@ def score_runs(questions, current, previous, *, fail_on_new_errors=False):
     return report
 
 
+def run_history(questions, files, current):
+    """Track pass/fail changes in supplied file order, ending with the current set."""
+    passed_counts = []
+    previous = {}
+    failed = {key: [] for key in questions}
+    changes = []
+
+    def record(rows):
+        position = len(passed_counts) + 1
+        passed_counts.append(sum(row["passed"] for row in rows))
+        for row in rows:
+            key, passed = row["question_id"], row["passed"]
+            if not passed:
+                failed[key].append(position)
+            if key in previous and previous[key] != passed:
+                changes.append({"question_id": key, "run": position,
+                                "change": "recovered" if passed else "regressed"})
+            previous[key] = passed
+
+    for path in files:
+        record(score_set(path, questions))
+    record(current)
+    return {"passed_counts": passed_counts, "changes": changes,
+            "failed_runs": {key: runs for key, runs in failed.items() if runs},
+            "always_failed": [key for key, runs in failed.items() if len(runs) == len(passed_counts)],
+            "intermittent": [key for key, runs in failed.items() if 0 < len(runs) < len(passed_counts)]}
+
+
 def references(questions):
     """Resolve dataset source names relative to the selected build."""
     if not questions:
@@ -386,7 +414,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          help="find required phrases missing from the named local source files")
     sources.add_argument("--source-changes", type=Path, action="append", nargs=2, metavar=("PRIOR", "CURRENT"),
                          help="list questions whose source files changed between local builds")
-    parser.add_argument("--answers", type=Path, help="JSON object mapping every question ID to an answer")
+    parser.add_argument("--answers", type=Path, help="JSON object mapping each selected question ID to an answer")
+    parser.add_argument("--source", action="append", metavar="SOURCE",
+                        help="Select questions citing this exact source with --list or --answers. Repeat for a union.")
+    parser.add_argument("--history", action="append", type=Path, metavar="FILE",
+                        help="Prior answer set in run order. Repeat before the current --answers set.")
     parser.add_argument("--compare-to", type=Path, help="Previous answers to rescore using the same questions")
     parser.add_argument("--fail-on-new-errors", action="store_true",
                         help="With --compare-to, fail only for newly missing phrases or contradictions")
@@ -394,6 +426,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Compare required phrases in answers and named source files")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     args = parser.parse_args(argv)
+    if args.source and not (args.list or args.answers):
+        parser.error("--source requires --list or --answers")
+    if args.history and not args.answers:
+        parser.error("--history requires --answers")
     if args.fail_on_new_errors and not args.compare_to:
         parser.error("--fail-on-new-errors requires --compare-to")
     if args.diagnose_sources and (not args.answers or len(args.diagnose_sources) != 1):
@@ -431,6 +467,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     questions = {question["id"]: question for question in dataset["questions"]}
+    total_questions = len(questions)
+    if args.source:
+        sources = set(args.source)
+        known = {path for q in questions.values() for path in q["source_files"]}
+        if sources - known:
+            print("error: unknown sources: " + ", ".join(sorted(sources - known)), file=sys.stderr)
+            return 2
+        questions = {key: q for key, q in questions.items() if sources.intersection(q["source_files"])}
     if args.audit_sources or args.source_changes:
         try:
             report = (audit_sources(questions, args.audit_sources[0]) if args.audit_sources else
@@ -443,6 +487,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.answers:
         try:
             report = score_runs(questions, args.answers, args.compare_to, fail_on_new_errors=args.fail_on_new_errors)
+            if args.source:
+                report["selection"] = {"sources": sorted(sources), "total_questions": total_questions,
+                                       "selected_questions": len(questions)}
+            if args.history:
+                report["history"] = run_history(questions, args.history, report["results"])
             if args.diagnose_sources:
                 report["diagnostics"] = diagnose_sources(questions, report["results"], args.diagnose_sources[0])
         except (ValueError, OSError) as exc:
@@ -453,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1 if report["newErrors"] else 0
         return 0 if report["passed"] else 1
     if args.list:
-        for question in dataset["questions"]:
+        for question in questions.values():
             print("%s\t%s" % (question["id"], question["question"]))
         return 0
     if not args.question_id:

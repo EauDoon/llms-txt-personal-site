@@ -62,6 +62,10 @@ python scripts/score_identity_eval.py --answers current.json --compare-to earlie
 python scripts/score_identity_eval.py --answers current.json --diagnose-sources site
 ```
 
+To retest just one edited file, run `python scripts/score_identity_eval.py --list --source example/profile.md`. Supply exactly the listed IDs in a smaller file and run `python scripts/score_identity_eval.py --answers selected.json --source example/profile.md`. Repeat `--source` to combine exact names from `source_files`. A question citing both appears once. The `selection` field shows the scope. A pass applies only to those questions. Unknown sources and missing or extra IDs are errors.
+
+To find changes that a single comparison misses, run `python scripts/score_identity_eval.py --history first.json --history second.json --answers current.json`. Each prior set must cover the same selection as the current one. Run numbers start at 1, in the order supplied, with the current answers last. Check `history.failed_runs`, `always_failed`, `intermittent` and `changes` for the affected IDs. Historical failures do not change the exit status of a valid current run.
+
 Both sets are scored against the same current questions and configuration.
 The comparison names questions that recovered or regressed even if the total
 stayed the same. Missing phrases and contradictions appear by question.
