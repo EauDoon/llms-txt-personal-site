@@ -132,6 +132,16 @@ Use `--published YYYY-MM-DD` and `--updated YYYY-MM-DD` when the dates are known
 
 Run `python scripts/article.py maintenance --as-of 2026-03-01 --days 90` to find published articles last reviewed at least 90 days earlier, oldest first. Undated and future-dated articles appear separately. Only an explicit article review date counts. Invalid articles stop the report so that a partial list cannot look complete.
 
+To see one editor's queue, add `--topic "Storm surge"`. This matches a whole comma-separated topic in `about`, ignoring case and extra spaces. Repeat `--topic` to include articles from any of those topics once. Matching text is checked within the selection, including drafts. Source errors still stop the command across the whole collection.
+
+To import review dates into a calendar, run this in a shell that preserves redirected bytes.
+
+```sh
+python scripts/article.py maintenance --as-of 2026-12-24 --days 30 --ahead 7 --calendar > reviews.ics
+```
+
+The UTF-8 file contains all-day events for overdue, due and upcoming published articles in the selected topics. Overdue events keep their original due date. Each event uses the local article path, with a stable identifier per site, path and due date. Keep the file private if those paths are private. Drafts stay out. Articles with missing or future review dates are listed on standard error instead. Use `--json` separately for the full maintenance report.
+
 Add `--ahead 14` to plan the next two weeks. The upcoming list starts the day after the reference date and includes day 14. It excludes articles already due, drafts and articles with missing or future review dates.
 
 The same command groups drafts and published articles that have identical nonempty reader text after dropping headings and normalizing Unicode, case and whitespace. Check these groups for copies under different titles. Two different links can have the same text, and even code is compared without regard to case. Review the sources before deciding to keep or remove a copy. Add `--json` for machine-readable paths and ages. This local report leaves the template and public output unchanged.
