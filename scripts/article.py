@@ -196,7 +196,59 @@ class BodyAnchors(HTMLParser):
             self.hrefs.add(href)
 
 
-def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=False, critical_pairs=False):
+def entry_links(graph, unreachable):
+    """One link into each source component reaches all disconnected articles."""
+    # Work only on the unreachable subgraph. Finish times and the reverse
+    # traversal identify cycles without recursion on long reading chains.
+    reverse = {name: [] for name in unreachable}
+    for source in unreachable:
+        for dest in graph[source]:
+            if dest in reverse:
+                reverse[dest].append(source)
+    finished = []
+    seen = set()
+    for root in unreachable:
+        if root in seen:
+            continue
+        seen.add(root)
+        stack = [(root, iter(graph[root]))]
+        while stack:
+            source, edges = stack[-1]
+            target = next(edges, None)
+            if target is None:
+                finished.append(source)
+                stack.pop()
+            elif target in reverse and target not in seen:
+                seen.add(target)
+                stack.append((target, iter(graph[target])))
+
+    component = {}
+    groups = []
+    for root in reversed(finished):
+        if root in component:
+            continue
+        group = []
+        pending = [root]
+        component[root] = root
+        while pending:
+            node = pending.pop()
+            group.append(node)
+            for previous in reverse[node]:
+                if previous not in component:
+                    component[previous] = root
+                    pending.append(previous)
+        # A component with an incoming link from elsewhere needs no new entry.
+        if not any(component[parent] != root for node in group for parent in reverse[node]):
+            groups.append(sorted(group))
+    return [{'target': group[0], 'choices': group} for group in sorted(groups)]
+
+
+def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=False, critical_pairs=False,
+                  audit=False, connect=False):
+    if audit and (start is not None or withdraw or to is not None or critical or critical_pairs or connect):
+        raise ValueError('use --audit alone')
+    if connect and (start is None or withdraw or to is not None or critical or critical_pairs):
+        raise ValueError('use --connect with --from only')
     if to is not None and (start is not None or critical or critical_pairs):
         raise ValueError('use --to alone or with --withdraw')
     if critical_pairs and (start is None or withdraw or critical):
@@ -204,13 +256,17 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
     if critical and (start is None or withdraw):
         raise ValueError('use --critical with --from and no withdrawal')
     articles = {}
+    drafts = set()
+    unavailable = []
     for row in review_articles(template, cfg)['articles']:
         if row['errors']:
             raise ValueError(row['path'] + ': ' + ', '.join(row['errors']))
         if row['status'] == 'published':
             articles[Path(row['path']).stem] = row['path']
+        elif row['status'] == 'draft':
+            drafts.add('/' + str(Path(row['path']).with_suffix('')).replace('\\', '/'))
     chosen = [slug for slug in (start, to) if slug is not None] + list(withdraw or ())
-    if not chosen or len(set(chosen)) != len(chosen) or any(name not in articles for name in chosen):
+    if (not chosen and not audit) or len(set(chosen)) != len(chosen) or any(name not in articles for name in chosen):
         raise ValueError('choose each published article slug once')
 
     base = 'https://' + cfg['DOMAIN'] + '/'
@@ -229,9 +285,19 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
             parsed = urlsplit(urljoin(page, href))
             if parsed.scheme not in ('https', 'http') or origin(parsed) != site_origin:
                 continue
-            target = targets.get(unquote(parsed.path))
+            destination = unquote(parsed.path)
+            target = targets.get(destination)
+            if audit and not target and re.fullmatch(r'/writing/[^/]+\.(?:html|md)', destination):
+                # Standalone HTML in the template is already a real destination.
+                if destination.endswith('.html') and (template / destination[1:]).is_file():
+                    continue
+                reason = 'draft' if destination.rsplit('.', 1)[0] in drafts else 'missing'
+                unavailable.append({'source': slug, 'href': href, 'reason': reason})
             if target and target != slug:
                 graph[slug].setdefault(target, []).append(href)
+
+    if audit:
+        return {'version': 1, 'unavailable': unavailable}
 
     def routes(excluded, edges=graph, root=start):
         paths = {root: [root]}
@@ -257,6 +323,16 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
             return {'version': 1, 'to': to, 'paths': paths, 'unreachable': sorted(set(articles) - paths.keys())}
 
     if not withdraw:
+        if connect:
+            reachable = {start}
+            pending = [start]
+            while pending:
+                for target in graph[pending.pop()]:
+                    if target not in reachable:
+                        reachable.add(target)
+                        pending.append(target)
+            links = entry_links(graph, set(articles) - reachable)
+            return {'version': 1, 'from': start, 'minimum': len(links), 'links': links}
         paths = routes(set())
         if critical_pairs:
             # One member of each pair must interrupt an original shortest path.
@@ -308,7 +384,17 @@ def article_links(template, cfg, start=None, withdraw=(), *, to=None, critical=F
 
 
 def show_links(report):
-    if 'critical_pairs' in report:
+    if 'unavailable' in report:
+        if not report['unavailable']:
+            print('No unavailable article links.')
+        for row in report['unavailable']:
+            print('%s -> %s (%s)' % (row['source'], row['href'], row['reason']))
+    elif 'minimum' in report:
+        print('Minimum new links from %s: %d' % (report['from'], report['minimum']))
+        for row in report['links']:
+            print('Link to ' + row['target'] + '.html' +
+                  (' or another article in ' + ', '.join(row['choices']) if len(row['choices']) > 1 else ''))
+    elif 'critical_pairs' in report:
         if not report['critical_pairs']:
             print('No pair strands an article reachable after either withdrawal alone.')
         for row in report['critical_pairs']:
@@ -366,14 +452,17 @@ def main(argv=None):
     links.add_argument('--to', metavar='SLUG', help='find reading paths into one article from every other article')
     links.add_argument('--critical', action='store_true', help='rank single withdrawals that break routes from --from')
     links.add_argument('--critical-pairs', action='store_true', help='find pairs that jointly break a route from --from')
+    links.add_argument('--audit', action='store_true', help='list same-site links to drafts or missing articles')
+    links.add_argument('--connect', action='store_true', help='plan the fewest new links from --from')
     links.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
         if args.command == 'links':
-            if args.start is None and not args.withdraw and args.to is None:
-                parser.error('choose --from, --withdraw or --to')
+            if args.start is None and not args.withdraw and args.to is None and not args.audit and not args.connect:
+                parser.error('choose --from, --withdraw or --to, or run --audit')
             report = article_links(ROOT / 'template', load_config(), args.start, args.withdraw,
-                                   to=args.to, critical=args.critical, critical_pairs=args.critical_pairs)
+                                   to=args.to, critical=args.critical, critical_pairs=args.critical_pairs,
+                                   audit=args.audit, connect=args.connect)
             if args.json:
                 dump_json(report)
             else:
