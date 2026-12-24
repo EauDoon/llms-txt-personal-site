@@ -191,10 +191,42 @@ def strip_guidance_comments(md):
     return "\n".join(lines_without_comments(md)[0])
 
 
-def lines_without_comments(md):
-    """Return one line for each source line, and whether a comment never closes."""
-    output, marker, in_comment = [], None, False
+# What can stand before a fence inside a quote or a list item, or 4 or more spaces.
+FENCE_CONTAINER = re.compile(r"(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))+[ \t]*|[ \t]{4,}|[ ]*\t[ \t]*")
+
+
+def _nested_fence(line):
+    """Return the fence marker that opens in a quote or a list item, and whether it is quoted."""
+    container = FENCE_CONTAINER.match(line)
+    fence = opening_fence(line[container.end():]) if container else None
+    return (fence[1], ">" in container[0]) if fence else None
+
+
+def _leaves_container(line, quoted):
+    return not line.lstrip().startswith(">") if quoted else line[:1] not in ("", " ", "\t")
+
+
+def lines_without_comments(md, *, nested_fences=False):
+    """Return one line for each source line, and whether a comment never closes.
+
+    The HTML pages show a fence only at the top level. With nested_fences, a
+    fence in a quote or a list item also keeps its comments, for readers of the
+    Markdown.
+    """
+    output, marker, in_comment, nested = [], None, False, None
     for line in md.split("\n"):
+        if nested is not None:
+            if not _leaves_container(line, nested[1]):
+                output.append(line)
+                if closes_fence(line.lstrip(" \t>"), nested[0]):
+                    nested = None
+                continue
+            nested = None
+        if nested_fences and marker is None and not in_comment:
+            nested = _nested_fence(line)
+            if nested is not None:
+                output.append(line)
+                continue
         if marker is not None:
             output.append(line)
             if closes_fence(line, marker):

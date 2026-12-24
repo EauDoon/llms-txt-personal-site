@@ -225,7 +225,7 @@ def without_guidance(text, relative):
     The HTML pages never show the comments of a Markdown page. Its Markdown
     copy and llms-full.txt are what AI assistants read, so the comments must
     not reach those files either. The metadata comment of an article stays,
-    and so does a comment that the page shows as code. On an HTML page only the
+    and so does a comment in a code fence or in inline code. On an HTML page only the
     template's own GUIDANCE blocks go: other comments can be markers.
     """
     relative = relative.replace("\\", "/")
@@ -239,7 +239,7 @@ def without_guidance(text, relative):
     if relative.startswith("writing/") and parse_front_matter(text.lstrip("\ufeff"))[0]:
         start = re.match(r"[\s\ufeff]*<!--.*?-->", text, re.DOTALL).end()
     source = text[start:].split("\n")
-    visible, unclosed = lines_without_comments(text[start:])
+    visible, unclosed = lines_without_comments(text[start:], nested_fences=True)
     if unclosed:
         raise ValueError("a comment is not closed in %s; end it with -->" % relative)
     # The first line of an article body is the end of its metadata line.

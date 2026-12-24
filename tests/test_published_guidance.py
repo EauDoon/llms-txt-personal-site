@@ -51,12 +51,22 @@ class PublishedGuidanceTests(unittest.TestCase):
             "# Title\n\nText with no comment.\n\n\nTwo blank lines stay.\n",
             "Use `<!-- inline -->` to hide a note.\n",
             "~~~\n<!-- fenced -->\n~~~\n",
+            "- ```html\n  <!-- x -->\n  ```\n",
+            "1. item\n\n    ```html\n    <!-- x -->\n\n    <!-- open\n    ```\n",
+            "> ```html\n> <!-- x -->\n> ```\n",
+            "> - ```\n>   <!-- x -->\n>   ```\n",
         ):
             with self.subTest(text=text):
                 self.assertEqual(without_guidance(text, "page.md"), text)
         marker = "<!-- WRITING-LIST:START -->\n"
         self.assertEqual(without_guidance(marker, "index.html"), marker)
         self.assertEqual(without_guidance("<!-- note -->\n", "notes.txt"), "<!-- note -->\n")
+
+    def test_a_note_after_a_nested_fence_goes(self) -> None:
+        for fence in ("- ```\n  code\n  ```\n", "- ```\n  never closed\n", "> ```\n> never closed\n",
+                      "1. item\n\n    ```\n    code\n    ```\n"):
+            with self.subTest(fence=fence):
+                self.assertEqual(without_guidance(fence + "\n<!-- note -->\n\nEnd\n", "page.md"), fence + "\nEnd\n")
 
     def test_only_article_metadata_is_kept_at_the_top(self) -> None:
         note, metadata = "<!-- PRIVATE -->\n# T\n", "<!--\ntitle: T\n-->\n# T\n"
