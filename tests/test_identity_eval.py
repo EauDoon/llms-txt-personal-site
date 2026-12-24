@@ -255,6 +255,53 @@ class IdentityEvalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["custom\tWhere does Your Full Name work?"])
 
+    def test_source_selection_lists_only_affected_questions_and_accepts_scoped_answers(self):
+        questions = load_eval(DATA, EXAMPLE_CONFIG)["questions"]
+        source = questions[0]["source_files"][0]
+        chosen = {q["id"]: q["gold_answer"] for q in questions if source in q["source_files"]}
+        self.assertLess(len(chosen), len(questions))
+        args = ["--config", str(EXAMPLE_CONFIG_PATH), "--source", source, "--source", source]
+        listing = run_scorer("--list", *args)
+        self.assertEqual(list(chosen), [line.split("\t")[0] for line in listing.stdout.splitlines()])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "selected.json"
+            path.write_text(json.dumps(chosen), encoding="utf-8")
+            selected = run_scorer("--answers", str(path), *args)
+            self.assertEqual(selected.returncode, 0, selected.stderr)
+            report = json.loads(selected.stdout)
+            self.assertEqual(report["selection"], {"sources": [source], "total_questions": len(questions),
+                                                    "selected_questions": len(chosen)})
+            self.assertEqual(report["passed_count"], len(chosen))
+            self.assertEqual(run_scorer("--answers", str(path), *args[:2]).returncode, 2)
+            path.write_text(json.dumps({**chosen, "extra": "other"}), encoding="utf-8")
+            self.assertEqual(run_scorer("--answers", str(path), *args).returncode, 2)
+        self.assertEqual(run_scorer("--list", *args, "--source", "unknown.md").returncode, 2)
+        self.assertEqual(run_scorer(*args).returncode, 2)
+
+    def test_history_keeps_transient_and_persistent_failures_in_file_order(self):
+        gold = {q["id"]: q["gold_answer"] for q in load_eval(DATA, EXAMPLE_CONFIG)["questions"]}
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "first.json"
+            middle = Path(directory) / "middle.json"
+            first.write_text(json.dumps(dict(gold, full_name="missing")), encoding="utf-8")
+            middle.write_text(json.dumps(dict(gold, full_name="missing", current_title="missing")), encoding="utf-8")
+            args = ["--config", str(EXAMPLE_CONFIG_PATH), "--history", str(first), "--history", str(middle),
+                    "--answers", str(first)]
+            result = run_scorer(*args)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            history = json.loads(result.stdout)["history"]
+            self.assertEqual(history["passed_counts"], [9, 8, 9])
+            self.assertEqual(history["failed_runs"], {"full_name": [1, 2, 3], "current_title": [2]})
+            self.assertEqual(history["always_failed"], ["full_name"])
+            self.assertEqual(history["intermittent"], ["current_title"])
+            self.assertEqual(history["changes"], [
+                {"question_id": "current_title", "run": 2, "change": "regressed"},
+                {"question_id": "current_title", "run": 3, "change": "recovered"}])
+            middle.write_text("{}", encoding="utf-8")
+            bad = run_scorer(*args)
+            self.assertEqual((bad.returncode, bad.stdout), (2, ""))
+            self.assertEqual(run_scorer("--history", str(first), "--list").returncode, 2)
+
     def test_complete_answer_sets_compare_per_question_under_one_config(self):
         questions = load_eval(DATA, EXAMPLE_CONFIG)["questions"]
         gold = {q["id"]: q["gold_answer"] for q in questions}

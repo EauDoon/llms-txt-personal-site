@@ -6,6 +6,8 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ### Added
 
+- Retest questions citing a changed source with `score_identity_eval.py --source`. Use repeated `--history` inputs to find intermittent failures across answer sets.
+
 - Find links to drafts and missing articles with `article.py links --audit`. Plan the minimum additional links to connect a series with `links --from SLUG --connect`.
 
 - Filter the maintenance queue by one or more article topics and export dated review tasks as an iCalendar file with `--calendar`.
