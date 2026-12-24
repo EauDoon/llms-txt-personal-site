@@ -211,7 +211,42 @@ def fill(text, cfg, plain_text=False, markdown=False):
             # emphasis and code. EMAIL_URI separately carries the URI encoding.
             escaped = re.sub(r'[*_`|\[\]\\]', lambda match: '&#%d;' % ord(match[0]), escaped)
         return escaped
-    return re.sub(r"\{\{([A-Z0-9_]+)\}\}", sub, text)
+
+    def with_stop(m):
+        value = sub(m)
+        # "Acme Inc." already ends the sentence in "at {{EMPLOYER}}."
+        return value if m.group(2) and value.endswith(".") else value + (m.group(2) or "")
+    return re.sub(r"\{\{([A-Z0-9_]+)\}\}(\.(?![.\w]))?", with_stop, text)
+
+
+def without_guidance(text, relative):
+    """Leave the notes to the author out of the published copy.
+
+    The HTML pages never show the comments of a Markdown page. Its Markdown
+    copy and llms-full.txt are what AI assistants read, so the comments must
+    not reach those files either. The leading metadata comment of an article
+    stays, and so does a comment inside a code block. On an HTML page only the
+    template's own GUIDANCE blocks go: other comments can be markers.
+    """
+    suffix = os.path.splitext(relative)[1].lower()
+    if suffix == ".html":
+        return re.sub(r"<!-- GUIDANCE, delete this\b.*?-->\n*", "", text, flags=re.DOTALL)
+    if suffix != ".md":
+        return text
+    from build_writing_html import strip_guidance_comments
+    metadata = re.match(r"[\s\ufeff]*<!--.*?-->", text, re.DOTALL)
+    start = metadata.end() if metadata else 0
+    body = text[start:]
+    kept, removed = [], False
+    for before, after in zip(body.split("\n"), strip_guidance_comments(body).split("\n"), strict=True):
+        if before != after and not after.strip():
+            removed = True
+        elif removed and not after.strip() and (not kept or not kept[-1].strip()):
+            continue
+        else:
+            kept.append(after)
+            removed = False
+    return text[:start] + "\n".join(kept)
 
 
 def json_block(cfg):
@@ -327,7 +362,7 @@ def home_questions(cfg):
     return [
         ("Who is %s?" % cfg["FULL_NAME"], cfg["SUMMARY"]),
         ("What is %s's job title?" % cfg["FULL_NAME"],
-         "%s at %s." % (cfg["JOB_TITLE"], cfg["EMPLOYER"])),
+         "%s at %s." % (cfg["JOB_TITLE"], cfg["EMPLOYER"].removesuffix("."))),
         ("How should I contact %s?" % cfg["FULL_NAME"],
          " ".join(filter(None, ("%s for business, partnerships and integrations." % cfg["EMAIL"],
                                 site_shell.contact_routes(cfg))))),
@@ -541,6 +576,7 @@ def build_site(template_dir, out_dir, cfg):
                     "template file is not UTF-8 text: %s; add its suffix to "
                     "BINARY_SUFFIXES or convert it" % relative.replace('\\', '/')
                 ) from exc
+            t = without_guidance(t, relative)
             for key in ("LINKEDIN_SLUG", "X_HANDLE"):
                 # Filling an empty identifier would publish a link to nobody.
                 if "{{%s}}" % key in t and not supplied.get(key):

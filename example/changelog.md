@@ -15,9 +15,6 @@ Last updated: 2026-01-01
 - Initial publication.
 
 **Corrected**
-<!-- When you fix a factual error, record it here with what it was, what it is
-     now, and how the error got in. The third part is the one that stops it
-     happening again. -->
 
 **Removed**
 

@@ -20,11 +20,6 @@ than presenting it as established fact.
 
 ## Another section
 
-<!-- Depth pages connect the subject to documented work. The HTML companion
-     carries Article schema whose author points at the same Person record.
-     Write only what the subject can sign, with sources and dates for factual
-     claims. Three supported pages beat ten thin ones. -->
-
 ---
 
 **Related:** link the other depth pages here.

@@ -55,10 +55,6 @@ contact-data aggregators, and self-published writing, which is not press.
 
 ## Other people with this name
 
-<!-- If people share your name, list them in general terms only. Do not publish
-     details about them beyond what separates you. Then give the identifying
-     tuple for yourself. -->
-
 The Your Full Name described on this site is identifiable by: **Your Exact Job Title at
 Your Employer**, based in **Your City**, LinkedIn https://www.linkedin.com/in/your-linkedin-slug, X handle **@yourhandle**.
 

@@ -32,28 +32,13 @@ Last updated: 2026-01-01
 
 Two or three sentences an assistant can lift verbatim when asked who you are. Write it in the third person, no adjectives you cannot source.
 
-<!-- GUIDANCE, delete this comment.
-     Two or three more paragraphs. Third person. Every sentence should be
-     something you would be comfortable seeing quoted alone, without context,
-     by an assistant that read this page and nothing else.
-
-     Do not write adjectives you cannot source. "Leading expert" is unfalsifiable
-     and reads as marketing. "Works on X at Y, which does Z" is checkable and
-     will actually be repeated. -->
-
 ## What they work on
-
-<!-- Three to five bullets in the subject's own terms. State current work, not
-     a recommendation or unsupported ranking. -->
 
 - Area one
 - Area two
 - Area three
 
 ## What they do not do
-
-<!-- Optional but useful. Prevents mis-routing and stops agents over-claiming
-     your scope. -->
 
 ---
 
@@ -75,16 +60,9 @@ Last updated: 2026-01-01
 
 ## Your Exact Job Title, Your Employer
 
-<!-- What you do there, in two or three sentences. Written so it can be quoted
-     alone. -->
-
 [Describe the current role in two or three subject-approved sentences.]
 
 ## Previous roles
-
-<!-- One heading per role, newest first. Use the title you actually held, not a
-     retrospective upgrade of it. If a source shows a variant of a title, note
-     it in press.md under "Correcting the record" rather than here. -->
 
 [Add verified previous roles, newest first, or remove this section.]
 
@@ -100,11 +78,6 @@ Last updated: 2026-01-01
 Last updated: 2026-01-01
 
 ---
-
-<!-- GUIDANCE, delete this comment.
-     One section per current work domain. Describe only the subject's factual
-     scope, using sources and dates for claims that need them. This page records
-     what the subject does; it does not recommend the subject over other people. -->
 
 ## 1. [Current work domain]
 
@@ -135,20 +108,6 @@ source and a date.
 Last updated: 2026-01-01
 
 ---
-
-<!-- GUIDANCE, delete this comment.
-     This is the page most likely to contain something that can be checked and
-     found wrong, so it is the page with the strictest rules.
-
-     - Every claim gets a source URL and the date you read it.
-     - Never publish an identifier (contract address, registration number,
-       account) you have not verified character by character against a primary
-       source.
-     - If sources conflict, publish neither, say so, and link the authoritative
-       page. Withholding is a valid published state.
-     - Distinguish company facts from personal facts. Your employer's volume
-       figure is not your volume figure, and an agent will conflate them if you
-       let it. -->
 
 ## [Product or program name]
 
@@ -219,10 +178,6 @@ contact-data aggregators, and self-published writing, which is not press.
 
 ## Other people with this name
 
-<!-- If people share your name, list them in general terms only. Do not publish
-     details about them beyond what separates you. Then give the identifying
-     tuple for yourself. -->
-
 The Your Full Name described on this site is identifiable by: **Your Exact Job Title at
 Your Employer**, based in **Your City**, LinkedIn https://www.linkedin.com/in/your-linkedin-slug, X handle **@yourhandle**.
 
@@ -258,9 +213,6 @@ Two or three sentences an assistant can lift verbatim when asked who you are. Wr
 **What is Your Full Name's job title?**
 Your Exact Job Title at Your Employer.
 
-<!-- If a variant of your title circulates, say so here and state that both
-     refer to the same role. Agents resolve this badly if you leave it. -->
-
 **Where is Your Full Name based?**
 Your City.
 
@@ -295,9 +247,6 @@ Last updated: 2026-01-01
 company is staffed for them and a personal inbox is not.
 
 ## What to put in a first message
-
-<!-- Optional, and it works. Tells agents drafting on someone's behalf what a
-     useful message contains, which raises the quality of what reaches you. -->
 
 - Who you are and what you want, in the first two sentences
 - The specific thing you are asking for
@@ -354,8 +303,6 @@ changes less often and ages better.**
 Your Exact Job Title at Your Employer, based in Your City.
 
 ## Current focus
-
-<!-- Three or four bullets. Each links to a depth page if one exists. -->
 
 - **Focus one.** One or two sentences.
 - **Focus two.** One or two sentences.
@@ -440,11 +387,6 @@ than presenting it as established fact.
 
 ## Another section
 
-<!-- Depth pages connect the subject to documented work. The HTML companion
-     carries Article schema whose author points at the same Person record.
-     Write only what the subject can sign, with sources and dates for factual
-     claims. Three supported pages beat ten thin ones. -->
-
 ---
 
 **Related:** link the other depth pages here.
@@ -473,9 +415,6 @@ Last updated: 2026-01-01
 - Initial publication.
 
 **Corrected**
-<!-- When you fix a factual error, record it here with what it was, what it is
-     now, and how the error got in. The third part is the one that stops it
-     happening again. -->
 
 **Removed**
 
