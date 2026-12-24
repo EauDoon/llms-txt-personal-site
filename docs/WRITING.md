@@ -148,6 +148,10 @@ The same command groups drafts and published articles that have identical nonemp
 
 ### Check reading paths before moving an article
 
+Run `python scripts/article.py links --audit` to find links from published bodies to missing articles and drafts. The report preserves each distinct link, including query strings and fragments. It checks same-origin `/writing/name.md` and `/writing/name.html` destinations locally. It skips external hosts and does not check whether a fragment exists.
+
+To connect a series, run `python scripts/article.py links --from introduction --connect`. The report suggests the fewest links to add to the introduction so that a reader can reach every published article. When several articles link back to each other, any listed choice in that group works. Use `--json` for the choices. Neither command edits your writing.
+
 Run `python scripts/article.py links --from introduction` with the slug of a published article. Each route shows a shortest sequence of links to another published article. The separate list of unreachable articles can help you find missing connections in a series.
 
 Use `python scripts/article.py links --to methods` to see a shortest reading path from each article into `methods`. Check the separate list of articles with no path to it. This traces incoming routes across multiple articles, even when the site navigation links directly to the destination.
