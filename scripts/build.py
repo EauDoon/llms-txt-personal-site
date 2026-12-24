@@ -241,7 +241,8 @@ def without_guidance(text, relative):
     source = text[start:].split("\n")
     visible, unclosed = lines_without_comments(text[start:], nested_fences=True)
     if unclosed:
-        raise ValueError("a comment is not closed in %s; end it with -->" % relative)
+        raise ValueError("a comment is not closed in %s; end it with -->, or use a "
+                         "fenced code block to show it as code" % relative)
     # The first line of an article body is the end of its metadata line.
     kept = [visible[0]] if start else []
     removed = False
