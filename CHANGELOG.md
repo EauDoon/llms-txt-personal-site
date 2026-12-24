@@ -14,7 +14,7 @@ All notable changes to this template are recorded here. The format follows [Keep
 
 ### Fixed
 
-- Notes to the author no longer reach readers. The HTML pages always hid the `<!-- ... -->` comments of a Markdown page, but its published `.md` copy and `llms-full.txt` kept them, and the homepage kept the template's `GUIDANCE` block in its source. The build now removes them. The leading metadata comment of an article and comments inside code stay.
+- Notes to the author no longer reach readers. The HTML pages always hid the `<!-- ... -->` comments of a Markdown page, but its published `.md` copy and `llms-full.txt` kept them, and the homepage kept the template's `GUIDANCE` block in its source. The build now removes them. The metadata comment of an article stays, and so does a comment in a fenced code block or in inline code. A comment that is never closed stops the build, because it would hide the rest of the page.
 
 - An employer, name or other fact that ends in a full stop, for example `Acme Inc.`, no longer gives two full stops at the end of a sentence.
 

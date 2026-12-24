@@ -224,28 +224,38 @@ def without_guidance(text, relative):
 
     The HTML pages never show the comments of a Markdown page. Its Markdown
     copy and llms-full.txt are what AI assistants read, so the comments must
-    not reach those files either. The leading metadata comment of an article
-    stays, and so does a comment inside a code block. On an HTML page only the
+    not reach those files either. The metadata comment of an article stays,
+    and so does a comment that the page shows as code. On an HTML page only the
     template's own GUIDANCE blocks go: other comments can be markers.
     """
+    relative = relative.replace("\\", "/")
     suffix = os.path.splitext(relative)[1].lower()
     if suffix == ".html":
         return re.sub(r"<!-- GUIDANCE, delete this\b.*?-->\n*", "", text, flags=re.DOTALL)
     if suffix != ".md":
         return text
-    from build_writing_html import strip_guidance_comments
-    metadata = re.match(r"[\s\ufeff]*<!--.*?-->", text, re.DOTALL)
-    start = metadata.end() if metadata else 0
-    body = text[start:]
-    kept, removed = [], False
-    for before, after in zip(body.split("\n"), strip_guidance_comments(body).split("\n"), strict=True):
+    from build_writing_html import lines_without_comments, parse_front_matter
+    start = 0
+    if relative.startswith("writing/") and parse_front_matter(text.lstrip("\ufeff"))[0]:
+        start = re.match(r"[\s\ufeff]*<!--.*?-->", text, re.DOTALL).end()
+    source = text[start:].split("\n")
+    visible, unclosed = lines_without_comments(text[start:])
+    if unclosed:
+        raise ValueError("a comment is not closed in %s; end it with -->" % relative)
+    # The first line of an article body is the end of its metadata line.
+    kept = [visible[0]] if start else []
+    removed = False
+    for before, after in list(zip(source, visible, strict=True))[len(kept):]:
         if before != after and not after.strip():
             removed = True
+            continue
+        if removed and kept and kept[-1].strip() and after.strip():
+            # The comment kept two blocks apart, so a blank line must.
+            kept.append("")
         elif removed and not after.strip() and (not kept or not kept[-1].strip()):
             continue
-        else:
-            kept.append(after)
-            removed = False
+        kept.append(after)
+        removed = False
     return text[:start] + "\n".join(kept)
 
 

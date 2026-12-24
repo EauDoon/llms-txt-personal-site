@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from build import build_site, fill, home_questions, json_block, without_guidance
 from build_llms_full import run as build_llms_full
+from build_writing_html import md_to_html
 
 
 class PublishedGuidanceTests(unittest.TestCase):
@@ -56,6 +57,26 @@ class PublishedGuidanceTests(unittest.TestCase):
         marker = "<!-- WRITING-LIST:START -->\n"
         self.assertEqual(without_guidance(marker, "index.html"), marker)
         self.assertEqual(without_guidance("<!-- note -->\n", "notes.txt"), "<!-- note -->\n")
+
+    def test_only_article_metadata_is_kept_at_the_top(self) -> None:
+        note, metadata = "<!-- PRIVATE -->\n# T\n", "<!--\ntitle: T\n-->\n# T\n"
+        self.assertEqual(without_guidance(note, "profile.md"), "# T\n")
+        self.assertEqual(without_guidance(note, "writing/a.md"), "# T\n")
+        self.assertEqual(without_guidance(metadata, "writing/a.md"), metadata)
+        self.assertEqual(without_guidance("<!--\ntitle: T\n--> <!-- a\nb -->\n\n# T\n", "writing/a.md"),
+                         "<!--\ntitle: T\n--> \n# T\n")
+
+    def test_the_page_renders_the_same_without_its_comments(self) -> None:
+        for text in ("Text\n<!-- n -->\n---\n", "One\n<!-- n -->\nTwo\n", "One <!-- a\nb -->\nTwo\n",
+                     "One\n\n<!-- n\n\nn -->\n\nTwo\n", "- a\n<!-- n -->\n- b\n", "<!-- n -->\n# T\n"):
+            with self.subTest(text=text):
+                published = without_guidance(text, "page.md")
+                self.assertNotIn("<!--", published)
+                self.assertEqual(md_to_html(published), md_to_html(text))
+
+    def test_an_open_comment_stops_the_build(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not closed in products.md"):
+            without_guidance("# T\n\n<!-- note ->\n\nThe rest.\n", "products.md")
 
     def test_a_name_that_ends_in_a_full_stop_ends_the_sentence_once(self) -> None:
         config = dict(self.config, EMPLOYER="Acme Inc.")

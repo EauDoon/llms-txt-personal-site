@@ -188,6 +188,11 @@ def closes_fence(line, marker):
 
 def strip_guidance_comments(md):
     """Keep fenced examples literal and omit only comments outside them."""
+    return "\n".join(lines_without_comments(md)[0])
+
+
+def lines_without_comments(md):
+    """Return one line for each source line, and whether a comment never closes."""
     output, marker, in_comment = [], None, False
     for line in md.split("\n"):
         if marker is not None:
@@ -223,7 +228,7 @@ def strip_guidance_comments(md):
         if fence and not in_comment:
             marker = fence[1]
         output.append(clean)
-    return "\n".join(output)
+    return output, in_comment
 
 
 def md_to_html(md, *, closed_url_underscores=None):
